@@ -91,7 +91,7 @@ layout {
     border {
         on
         width 3
-        active-gradient from="{{ $c.cyan }}" to="{{ $c.surface1 }}" angle=180
+        active-gradient from="{{ $c.blue }}" to="{{ $c.surface1 }}" angle=180
         urgent-color "{{ $c.red }}"
         inactive-color "{{ $c.surface3 }}"
     }
@@ -241,18 +241,6 @@ window-rule {
     open-floating false
     open-focused true
     open-on-workspace "4"
-}
-layer-rule {
-    match namespace="rofi"
-    shadow {
-        on
-        spread 0
-        softness 10
-        offset x=0 y=2
-        draw-behind-window true
-        color "{{ $c.surface1 }}40"
-        inactive-color "{{ $c.surface1 }}40"
-    }
 }
 layer-rule {
     match namespace="awww-daemon"

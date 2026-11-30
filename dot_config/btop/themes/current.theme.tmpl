@@ -3,6 +3,7 @@
 {{- range $name, $value := (output "nu" $paletteScript "surfaces" $c.bg $c.blue | fromJson) -}}
   {{- $_ := set $c $name $value -}}
 {{- end -}}
+{{- $light := output "nu" $paletteScript "is-light" $c.bg | fromJson -}}
 
 # Main background and text. Tmux uses colour0 as its background.
 theme[main_bg]="{{ $c.bg }}"
@@ -59,4 +60,4 @@ theme[proc_follow_bg]="{{ $c.blue }}"
 theme[proc_banner_bg]="{{ $c.magenta }}"
 theme[proc_banner_fg]="{{ $c.bg }}"
 theme[followed_bg]="{{ $c.surface4 }}"
-theme[followed_fg]="{{ $c.cyan }}"
+theme[followed_fg]="{{ if $light }}{{ $c.bg }}{{ else }}{{ $c.cyan }}{{ end }}"

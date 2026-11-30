@@ -1,4 +1,4 @@
-theme = "flexoki-dark"
+theme = "neovim-light"
 
 [fonts]
 ui = "Inter"

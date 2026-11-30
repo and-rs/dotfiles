@@ -1,10 +1,10 @@
 const TUNING = {
-  # HSL lightness offsets for surface0 through surface5.
-  surface_steps: [0.02 0.04 0.08 0.16 0.32 0.64]
+  # Light surfaces blend toward black, with stronger steps for muted text and borders.
+  light_surface_steps: [0.02 0.05 0.10 0.16 0.66 0.72]
 
-  # Dark backgrounds need less accent tint than light backgrounds.
+  # Dark surfaces lift HSL lightness and take a small tint from the accent.
+  dark_surface_steps: [0.02 0.04 0.08 0.16 0.32 0.64]
   dark_tint: {base: 0.03 slope: 0.2 maximum: 0.16}
-  light_tint: {base: 0.05 slope: 0.4 maximum: 0.30}
 
   # Diff backgrounds need a visible tint without overpowering the text.
   diff_tint: 0.25
@@ -123,24 +123,31 @@ def format-color [rgb: list<float>] {
   | $"#($in)"
 }
 
+def is-light [rgb: list<float>] {
+  (($rgb.0 * $TUNING.luminance_weights.0) + ($rgb.1 * $TUNING.luminance_weights.1) + ($rgb.2 * $TUNING.luminance_weights.2)) > $TUNING.lightness_threshold
+}
+
 def surface-colors [bg: string accent: string] {
   let bg_rgb = (parse-color $bg)
-  let bg_hsl = (rgb-to-hsl $bg_rgb)
   let accent_rgb = (parse-color $accent)
-  let accent_hsl = (rgb-to-hsl $accent_rgb)
-  let light = (($bg_rgb.0 * $TUNING.luminance_weights.0) + ($bg_rgb.1 * $TUNING.luminance_weights.1) + ($bg_rgb.2 * $TUNING.luminance_weights.2)) > $TUNING.lightness_threshold
 
-  $TUNING.surface_steps | enumerate | reduce -f {} {|surface result|
+  if (is-light $bg_rgb) {
+    return ($TUNING.light_surface_steps | enumerate | reduce -f {} {|surface result|
+      let name = $SURFACE_NAMES | get $surface.index
+      let shade = $bg_rgb | each {|channel| $channel * (1 - $surface.item) }
+      $result | upsert $name (format-color $shade)
+    })
+  }
+
+  let bg_hsl = (rgb-to-hsl $bg_rgb)
+  let accent_hsl = (rgb-to-hsl $accent_rgb)
+  let tint_profile = $TUNING.dark_tint
+
+  $TUNING.dark_surface_steps | enumerate | reduce -f {} {|surface result|
     let name = $SURFACE_NAMES | get $surface.index
     let amount = $surface.item
-    let lightness = if $light {
-      let value = $bg_hsl.l - $amount
-      if $value < 0 { 0 } else { $value }
-    } else {
-      let value = $bg_hsl.l + $amount
-      if $value > 1 { 1 } else { $value }
-    }
-    let tint_profile = if $light { $TUNING.light_tint } else { $TUNING.dark_tint }
+    let value = $bg_hsl.l + $amount
+    let lightness = if $value > 1 { 1 } else { $value }
     let tint_value = $tint_profile.base + $amount * $tint_profile.slope
     let tint = if $tint_value > $tint_profile.maximum { $tint_profile.maximum } else { $tint_value }
     let hue_distance = $accent_hsl.h - $bg_hsl.h
@@ -187,7 +194,7 @@ def diff-background [bg_hsl: record bg_light: bool accent: string] {
 def diff-backgrounds [bg: string red: string green: string] {
   let bg_rgb = (parse-color $bg)
   let bg_hsl = (rgb-to-hsl $bg_rgb)
-  let bg_light = (($bg_rgb.0 * $TUNING.luminance_weights.0) + ($bg_rgb.1 * $TUNING.luminance_weights.1) + ($bg_rgb.2 * $TUNING.luminance_weights.2)) > $TUNING.lightness_threshold
+  let bg_light = (is-light $bg_rgb)
   {
     diff_red_bg: (diff-background $bg_hsl $bg_light $red)
     diff_green_bg: (diff-background $bg_hsl $bg_light $green)
@@ -207,7 +214,7 @@ def color-vec4 [color: string] {
 def hue-scale [color: string bg: string] {
   let rgb = (parse-color $color)
   let background = (parse-color $bg)
-  let light = (($background.0 * $TUNING.luminance_weights.0) + ($background.1 * $TUNING.luminance_weights.1) + ($background.2 * $TUNING.luminance_weights.2)) > $TUNING.lightness_threshold
+  let light = (is-light $background)
   let target = if $light { 0.0 } else { 1.0 }
   let endpoint = 0..2 | each {|channel|
     let color = ($rgb | get $channel)
@@ -234,6 +241,7 @@ def hue-scale [color: string bg: string] {
 def main [mode: string color?: string accent?: string green?: string] {
   match $mode {
     'surfaces' => (surface-colors $color $accent | to json -r)
+    'is-light' => (is-light (parse-color $color) | to json -r)
     'diff-backgrounds' => (diff-backgrounds $color $accent $green | to json -r)
     'vec4' => (color-vec4 $color)
     'hue-scale' => (hue-scale $color $accent | to json -r)
