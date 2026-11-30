@@ -3,15 +3,12 @@ export use git_diff.nu *
 export use git_log.nu *
 export use git_restore_staged.nu *
 
-export def _forgit_check_repo [] {
-  if (git rev-parse --is-inside-work-tree | complete | get exit_code) != 0 {
+export def _forgit_repo_root [] {
+  let result = (git rev-parse --show-toplevel | complete)
+  if $result.exit_code != 0 {
     error make {msg: "Not in a git repository"}
   }
-}
-
-export def _forgit_repo_root [] {
-  _forgit_check_repo
-  git rev-parse --show-toplevel | str trim
+  $result.stdout | str trim --right --char (char newline)
 }
 
 export-env {

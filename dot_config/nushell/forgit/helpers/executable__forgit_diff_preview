@@ -7,17 +7,20 @@ export def main [
   let clean_file = ($file | ansi strip | str trim)
   if ($clean_file | is-empty) { return }
 
-  let root = (git rev-parse --show-toplevel | str trim)
-  let target = ($root | path join $clean_file)
-  let status = (git -C $root status --porcelain -u -- $clean_file | lines | get 0? | default "")
+  let target = ($env.PWD | path join $clean_file)
+  let untracked = not $staged and (
+    git status --porcelain -u -- $clean_file | str starts-with '??'
+  )
   let has_delta = (which delta | is-not-empty)
   let diff_args = if $staged { ["--staged"] } else { [] }
 
   with-env {GIT_PAGER_IN_USE: "true"} {
-    if (not $staged) and ($status | str starts-with '??') and ($target | path exists) {
-      git -C $root diff --no-index -- /dev/null $target | if $has_delta { delta --paging=never } else { cat }
-    } else {
-      git -C $root diff ...$diff_args -- $clean_file | if $has_delta { delta --paging=never } else { cat }
-    }
+    (
+      if $untracked and ($target | path exists) {
+        git diff --no-index -- /dev/null $target
+      } else {
+        git diff ...$diff_args -- $clean_file
+      }
+    ) | if $has_delta { delta --paging=never } else { cat }
   }
 }

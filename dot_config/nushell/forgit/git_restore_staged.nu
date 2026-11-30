@@ -1,15 +1,15 @@
 # git restore --staged selector with fzf
 export def grs [...files: string] {
-  _forgit_check_repo
+  let root = (_forgit_repo_root)
   if ($files | is-not-empty) {
     git restore --staged ...$files
     git status -s
     return
   }
 
-  let root = (_forgit_repo_root)
+  cd $root
   let entries = (
-    git -C $root status --porcelain
+    git status --porcelain
     | lines
     | parse --regex '^(?P<x>.)(?P<y>.) (?P<path>.*)$'
     | where x != " " and x != "?"
@@ -50,8 +50,8 @@ export def grs [...files: string] {
   )
 
   if ($selected | is-not-empty) {
-    git -C $root restore --staged -- ...$selected
-    git -C $root status -s
+    git restore --staged -- ...$selected
+    git status -s
   } else {
     print "Nothing restored."
   }

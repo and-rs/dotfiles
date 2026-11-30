@@ -1,6 +1,5 @@
 # git log viewer with fzf
 export def glo [...args: string] {
-  _forgit_check_repo
   let root = (_forgit_repo_root)
   let log_format = "%C(auto)%h%d %s %C(blue)%C(italic)%cr%Creset"
   let copy_bind = "--bind=ctrl-y:execute-silent(printf %s {} | grep -oE '[0-9a-fA-F]{7,40}' | head -n 1 | (command -v wl-copy >/dev/null 2>&1 && wl-copy || command -v xclip >/dev/null 2>&1 && xclip -selection clipboard || command -v pbcopy >/dev/null 2>&1 && pbcopy || cat >/dev/null))"

@@ -1,13 +1,12 @@
 # git add selector with fzf
 export def ga [...files: string] {
-  _forgit_check_repo
+  let root = (_forgit_repo_root)
   if ($files | is-not-empty) {
     git add ...$files
     git status -s
     return
   }
 
-  let root = (_forgit_repo_root)
   let entries = (
     git -C $root status --porcelain -u
     | lines

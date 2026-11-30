@@ -9,11 +9,11 @@ export def gds [] {
 }
 
 def review-diff [--staged] {
-  let root = (_forgit_repo_root)
+  cd (_forgit_repo_root)
   let scope = if $staged { "staged" } else { "unstaged" }
   let untracked = if $staged { "-uno" } else { "-u" }
   let entries = (
-    diff-status $root $untracked
+    diff-status $untracked
     | where {|row|
         if $staged { $row.x != " " and $row.x != "?" } else { $row.y != " " }
       }
@@ -69,8 +69,8 @@ def review-diff [--staged] {
   }
 }
 
-def diff-status [root: string, untracked: string] {
-  let fields = (git -C $root status --porcelain -z $untracked | split row (char nul))
+def diff-status [untracked: string] {
+  let fields = (git status --porcelain -z $untracked | split row (char nul))
   mut entries = []
   mut skip_source = false
   for field in $fields {

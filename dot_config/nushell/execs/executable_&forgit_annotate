@@ -19,9 +19,6 @@ def "main copy" [] {
 
 def main [file: string, --staged] {
   let review_dir = $env.FORGIT_REVIEW_DIR
-  let root = (git rev-parse --show-toplevel | str trim --right --char (char newline))
-  cd $root
-
   let history = ($review_dir | path join "history")
   let scope = if $staged { "--staged" } else { "--untracked" }
   let review = (revdiff $scope $"--include=($file)" --start-at-change --history-dir $history | complete)
