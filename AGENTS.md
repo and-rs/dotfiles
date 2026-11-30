@@ -12,3 +12,4 @@
 - Use underscores instead of hyphens in all file and directory names unless a tool requires a specific name.
 - Preserve `xremap-niri` for compatibility with another machine's setup.
 - Yazi plugin names must use kebab-case; preserve names such as `smart-enter.yazi`.
+- Use cyan, lowercase `<key: action>` labels separated by two spaces for fzf keybinding hints. Use a top-bordered footer (`--footer-border=top`) for stacked previews, and a bottom-bordered header (`--header-border=bottom`, `--color=header:6`) for side-by-side previews.

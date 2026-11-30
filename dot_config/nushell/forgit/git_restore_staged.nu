@@ -35,6 +35,7 @@ export def grs [...files: string] {
     ...$env.FORGIT_NU_DEFAULT_FLAGS
     "--prompt=Git restore staged > "
     "--header-lines=1"
+    "--header=<tab: mark>  <enter: unstage>  <esc: cancel>"
     "--delimiter=\t"
     "--preview=_forgit_diff_preview -s '{2}'"
   ]

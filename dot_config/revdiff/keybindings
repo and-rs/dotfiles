@@ -1,0 +1,4 @@
+map H scroll_left
+map L scroll_right
+map g home
+map G end

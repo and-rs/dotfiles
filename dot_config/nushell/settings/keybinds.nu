@@ -10,7 +10,9 @@ def _fzf_history [query: string] {
     "--padding=1,0,0,1"
     "--prompt=History > "
     $"--query=($query)"
-    "--header=<C-d> Delete entry"
+    "--header-border=bottom"
+    "--color=header:6"
+    "--header=<ctrl-d: delete entry>"
     "--bind=ctrl-d:execute-silent(&fzf_drop_history {-1})+reload(&fzf_fetch_history)"
   ]
   let raw_selection = try {

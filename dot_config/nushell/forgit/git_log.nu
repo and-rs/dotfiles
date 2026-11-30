@@ -11,6 +11,7 @@ export def glo [...args: string] {
     "--tiebreak=index"
     "--preview=_forgit_log_preview {}"
     "--preview-window=right,50%"
+    "--header=<enter: show commit>  <esc: close>"
     "--bind=enter:execute(_forgit_log_show {})"
     $copy_bind
   ]

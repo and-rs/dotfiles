@@ -1,0 +1,27 @@
+{{- $c := index .palettes .theme -}}
+{{- $paletteScript := joinPath .chezmoi.sourceDir "dot_config/nushell/utils/palette.nu" -}}
+{{- $diff := output "nu" $paletteScript "diff-backgrounds" $c.bg $c.red $c.green | fromJson -}}
+# name: current
+# description: Shared terminal palette ({{ .theme }})
+
+chroma-style = bw
+color-accent = {{ $c.blue }}
+color-border = {{ $c.selection }}
+color-normal = {{ $c.fg }}
+color-muted = {{ $c.bright_black }}
+color-selected-fg = {{ $c.fg }}
+color-selected-bg = {{ $c.selection }}
+color-annotation = {{ $c.yellow }}
+color-cursor-fg = {{ $c.cursor }}
+color-add-fg = {{ $c.green }}
+color-add-bg = {{ $diff.diff_green_bg }}
+color-remove-fg = {{ $c.red }}
+color-remove-bg = {{ $diff.diff_red_bg }}
+color-modify-fg = {{ $c.yellow }}
+color-modify-bg = {{ $c.selection }}
+color-tree-bg = {{ $c.bg }}
+color-diff-bg = {{ $c.bg }}
+color-status-fg = {{ $c.fg }}
+color-status-bg = {{ $c.black }}
+color-search-fg = {{ $c.bg }}
+color-search-bg = {{ $c.blue }}

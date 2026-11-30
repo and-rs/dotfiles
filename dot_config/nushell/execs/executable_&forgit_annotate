@@ -1,0 +1,37 @@
+#!/usr/bin/env -S nu -n
+
+use ../nushelter/clip.nu clip-copy
+
+def "main copy" [] {
+  let draft = ($env.FORGIT_REVIEW_DIR | path join "draft.md")
+  if not ($draft | path exists) { return }
+
+  let diagnostics = ($env.FORGIT_REVIEW_DIR | path join "clipboard.log")
+  # Clipboard backends can fork and keep output pipes open.
+  try {
+    open --raw $draft | clip-copy out+err> $diagnostics
+  } catch {|error|
+    let detail = (try { open --raw $diagnostics | str trim } catch { "" })
+    print --stderr ($detail | default $error.msg -e)
+    exit 1
+  }
+}
+
+def main [file: string, --staged] {
+  let review_dir = $env.FORGIT_REVIEW_DIR
+  let root = (git rev-parse --show-toplevel | str trim --right --char (char newline))
+  cd $root
+
+  let history = ($review_dir | path join "history")
+  let scope = if $staged { "--staged" } else { "--untracked" }
+  let review = (revdiff $scope $"--include=($file)" --start-at-change --history-dir $history | complete)
+  if $review.exit_code not-in [0 10] {
+    error make {msg: ($review.stderr | str trim | default "revdiff failed" -e)}
+  }
+
+  let notes = ($review.stdout | str trim --right --char (char newline))
+  if ($notes | is-empty) { return }
+
+  let draft = ($review_dir | path join "draft.md")
+  $"($notes)\n\n" | save --append --raw $draft
+}

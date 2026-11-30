@@ -35,6 +35,7 @@ export def ga [...files: string] {
     ...$env.FORGIT_NU_DEFAULT_FLAGS
     "--delimiter=\t"
     "--header-lines=1"
+    "--header=<tab: mark>  <enter: stage>  <esc: cancel>"
     "--prompt=Git add > "
     "--preview=_forgit_add_preview '{2}'"
   ]
