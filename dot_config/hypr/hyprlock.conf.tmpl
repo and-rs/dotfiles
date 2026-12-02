@@ -1,6 +1,4 @@
-{{- $c := index .palettes .theme -}}
-{{- $paletteScript := joinPath .chezmoi.sourceDir "dot_config/nushell/utils/palette.nu" -}}
-{{- $surfaces := output "nu" $paletteScript "surfaces" $c.bg $c.blue | fromJson -}}
+{{- $c := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
 $font = {{ .fonts.ui }}
 $font_clock = {{ .fonts.ui }}:style=Semibold
 $shadow_passes = 1
@@ -20,7 +18,7 @@ animations {
 # Load the current wallpaper at lock time, falling back to Niri's backdrop.
 background {
     monitor =
-    color = rgba({{ trimPrefix "#" $surfaces.surface3 }}ff)
+    color = rgba({{ trimPrefix "#" $c.surface3 }}ff)
     reload_cmd = ~/.config/hypr/awww_query.sh
     reload_time = -1
     blur_passes = 2

@@ -1,3 +1,5 @@
+use git_status.nu status-entries
+
 # Browse unstaged diffs with fzf.
 export def gd [] {
   review-diff
@@ -11,21 +13,7 @@ export def gds [] {
 def review-diff [--staged] {
   cd (_forgit_repo_root)
   let scope = if $staged { "staged" } else { "unstaged" }
-  let untracked = if $staged { "-uno" } else { "-u" }
-  let entries = (
-    diff-status $untracked
-    | where {|row|
-        if $staged { $row.x != " " and $row.x != "?" } else { $row.y != " " }
-      }
-    | each {|row|
-        let status = if $staged {
-          $"(if $row.x == "D" { ansi red } else { ansi green })($row.x)($row.y)"
-        } else {
-          $"(ansi yellow)($row.x)(if $row.y == "D" { ansi red })($row.y)"
-        }
-        $"(ansi reset)[($status)(ansi reset)]\t($row.path)"
-      }
-  )
+  let entries = (status-entries --staged=$staged | each {|row| $"($row.label)\t($row.path)" })
 
   if ($entries | is-empty) {
     print $"No ($scope) changes."
@@ -67,23 +55,4 @@ def review-diff [--staged] {
 
     ^rm -r -- $review_dir
   }
-}
-
-def diff-status [untracked: string] {
-  let fields = (git status --porcelain -z $untracked | split row (char nul))
-  mut entries = []
-  mut skip_source = false
-  for field in $fields {
-    if $skip_source {
-      $skip_source = false
-      continue
-    }
-
-    let row = ($field | parse --regex '(?s)^(?P<x>.)(?P<y>.) (?P<path>.+)$' | get 0?)
-    if $row != null {
-      $skip_source = ($row.x in ["R" "C"] or $row.y in ["R" "C"])
-      $entries ++= [$row]
-    }
-  }
-  $entries
 }

@@ -49,7 +49,6 @@ export-env {
     $env.NODE_EXTRA_CA_CERTS = $node_extra_ca
   }
   $env.LS_COLORS = "di=34:ln=36:ex=32:fi=0:pi=33:so=35:bd=33;01:cd=33;01:or=31;01:mi=31:*.tar=31:*.gz=31:*.zip=31:*.bz2=31:*.xz=31:*.7z=31:*.rar=31:*.zst=31:*.jpg=35:*.jpeg=35:*.png=35:*.gif=35:*.svg=35:*.mp4=35:*.mkv=35:*.mov=35:*.mp3=33:*.flac=33:*.wav=33"
-  $env.DOTS = $"($env.HOME)/Vault/personal/dotfiles/"
   $env.FZF_DEFAULT_OPTS = [
     "--bind=ctrl-y:toggle+down --info=right --reverse"
     "--color=16,bg:-1,bg+:0,fg:8,fg+:4,pointer:4,marker:4,gutter:0,header:5,border:0,hl:6,hl+:6,info:6"

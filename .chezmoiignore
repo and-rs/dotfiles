@@ -1,5 +1,7 @@
 AGENTS.md
 README.md
+phrases.md
+todo.md
 justfile
 nufmt.nuon
 .gitignore
@@ -17,7 +19,6 @@ wallpapers
 .config/rofi
 .config/niri
 .config/amane
-.config/launcher
 .config/xremap
 .config/xdg-desktop-portal
 .config/bob

@@ -104,8 +104,8 @@ def ls [
 alias ld = eza -lha --no-permissions --no-user --no-time
 alias lt = eza -lhaT --no-permissions --no-user --no-time --git-ignore
 
-alias ff = fastfetch --logo-color-1 cyan --file $"($env.DOTS)/utils/ascii/spider2.txt"
-alias ffn = fastfetch --logo-color-1 red --file $"($env.DOTS)/utils/ascii/spider2.txt" --config neofetch
+alias ff = fastfetch --logo-color-1 cyan --file ($env.XDG_CONFIG_HOME | path join fastfetch spider2.txt)
+alias ffn = fastfetch --logo-color-1 red --file ($env.XDG_CONFIG_HOME | path join fastfetch spider2.txt) --config neofetch
 
 def --env t [] { echo $env.TMP_CMD? }
 

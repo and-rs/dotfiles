@@ -1,6 +1,2 @@
-{{- $c := index .palettes .theme -}}
-{{- $paletteScript := joinPath .chezmoi.sourceDir "dot_config/nushell/utils/palette.nu" -}}
-{{- range $name, $value := (output "nu" $paletteScript "surfaces" $c.bg $c.blue | fromJson) -}}
-  {{- $_ := set $c $name $value -}}
-{{- end -}}
+{{- $c := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
 {{ $c | toPrettyJson }}

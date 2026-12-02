@@ -1,0 +1,4 @@
+{{- $c := .palette -}}
+{{- $script := joinPath .chezmoi.sourceDir "dot_config/nushell/utils/palette.nu" -}}
+{{- $surfaces := output "nu" $script "surfaces" $c.bg $c.blue | fromJson -}}
+{{- mergeOverwrite (deepCopy $c) $surfaces | toJson -}}

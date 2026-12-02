@@ -1,16 +1,14 @@
-{{- $c := index .palettes .theme -}}
-{{- $paletteScript := joinPath .chezmoi.sourceDir "dot_config/nushell/utils/palette.nu" -}}
-{{- $surfaces := output "nu" $paletteScript "surfaces" $c.bg $c.blue | fromJson -}}
+{{- $c := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
 {
   "bg": "{{ $c.bg }}",
   "fg": "{{ $c.fg }}",
   "accent": "{{ $c.blue }}",
   "success": "{{ $c.green }}",
   "destructive": "{{ $c.red }}",
-  "surface1": "{{ $surfaces.surface1 }}",
-  "surface2": "{{ $surfaces.surface2 }}",
-  "surface3": "{{ $surfaces.surface3 }}",
-  "surface4": "{{ $surfaces.surface4 }}",
+  "surface1": "{{ $c.surface1 }}",
+  "surface2": "{{ $c.surface2 }}",
+  "surface3": "{{ $c.surface3 }}",
+  "surface4": "{{ $c.surface4 }}",
   "font": "{{ .fonts.ui }}",
   "radius": {
     "small": {{ mul .radii.unit .radii.multiplier .radii.small }},

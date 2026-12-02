@@ -4,12 +4,10 @@ export def main [
   file: string # Target file
   --staged (-s) # Show staged diff
 ] {
-  let clean_file = ($file | ansi strip | str trim)
-  if ($clean_file | is-empty) { return }
-
-  let target = ($env.PWD | path join $clean_file)
+  if ($file | is-empty) { return }
+  let target = ($env.PWD | path join $file)
   let untracked = not $staged and (
-    git status --porcelain -u -- $clean_file | str starts-with '??'
+    git --literal-pathspecs status --porcelain -u -- $file | str starts-with '??'
   )
   let has_delta = (which delta | is-not-empty)
   let diff_args = if $staged { ["--staged"] } else { [] }
@@ -19,7 +17,7 @@ export def main [
       if $untracked and ($target | path exists) {
         git diff --no-index -- /dev/null $target
       } else {
-        git diff ...$diff_args -- $clean_file
+        git --literal-pathspecs diff ...$diff_args -- $file
       }
     ) | if $has_delta { delta --paging=never } else { cat }
   }

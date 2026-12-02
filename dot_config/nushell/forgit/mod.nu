@@ -1,7 +1,6 @@
-export use git_add.nu *
 export use git_diff.nu *
+export use git_index.nu *
 export use git_log.nu *
-export use git_restore_staged.nu *
 
 export def _forgit_repo_root [] {
   let result = (git rev-parse --show-toplevel | complete)
