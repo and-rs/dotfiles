@@ -1,0 +1,16 @@
+{{- if eq .chezmoi.os "darwin" -}}
+#!/bin/sh
+set -eu
+
+# Root-level chezmoi scripts run in the destination directory.
+target='Library/Application Support/bob/config.toml'
+mkdir -p "${target%/*}"
+temp=$(mktemp "$target.XXXXXX")
+trap 'rm -f "$temp"' 0
+cat > "$temp" <<'BOB_CONFIG'
+{{ template "bob_config" . }}
+BOB_CONFIG
+if ! cmp -s "$temp" "$target"; then
+    mv -f "$temp" "$target"
+fi
+{{- end }}

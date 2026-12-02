@@ -1,10 +1,26 @@
 set shell := ["nu", "-c"]
 
+rofi_native := "dot_config/rofi/native"
+
 default:
   just --list
 
 cppfmt:
   clang-format -i ...(fd | rg -e '\.cpp' -e '\.h$' -e '\.hpp' | lines)
+
+rofi_build:
+  cmake -S {{rofi_native}} -B {{rofi_native}}/build -DCMAKE_BUILD_TYPE=Release
+  cmake --build {{rofi_native}}/build --parallel
+
+rofi_bench runs="7":
+  python3 {{rofi_native}}/benchmark.py {{runs}}
+
+rofi_check:
+  python3 {{rofi_native}}/test_menu.py
+  python3 {{rofi_native}}/test_capture.py
+
+rofi_capture_live audio="none":
+  python3 {{rofi_native}}/test_capture.py --live {{audio}}
 
 unmanaged:
   chezmoi --source (pwd) unmanaged -p absolute

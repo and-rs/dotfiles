@@ -4,6 +4,7 @@ justfile
 nufmt.nuon
 .gitignore
 utils
+.config/rofi/native
 wallpapers
 **/node_modules
 
@@ -31,5 +32,4 @@ wallpapers
 {{- if ne .chezmoi.os "darwin" }}
 .config/aerospace
 .cargo
-Library/Application Support/bob
 {{- end }}

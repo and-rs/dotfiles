@@ -21,7 +21,7 @@ gboolean captureModes(gpointer) {
 }  // namespace
 
 extern "C" {
-// Rofi retains only modules exporting a Mode; this one adds no launcher tab.
+// Rofi retains only modules exporting a Mode; tab memory adds no launcher tab.
 G_MODULE_EXPORT Mode mode = {.abi_version = ABI_VERSION, .name = const_cast<char*>("tab-memory")};
 
 G_MODULE_EXPORT const gchar* g_module_check_init(GModule*) {
