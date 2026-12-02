@@ -10,6 +10,7 @@
 - Amane text must use only `design::typography::BODY_SIZE` (14px) or `design::typography::HEADLINE_SIZE` (24px, for prominent values such as the battery percentage). Do not add other text font sizes, theme-controlled sizes, scale factors, or component-local overrides. Icon glyphs must use the shared icon-size tokens instead.
 - Never user emdashes in dotfiles.
 - Use underscores instead of hyphens in all file and directory names unless a tool requires a specific name.
+- Never hardcode a user's home directory (for example, `/home/x`). Use `$HOME`, `~` where the consumer expands it, or a runtime home-directory lookup.
 - Preserve `xremap-niri` for compatibility with another machine's setup.
 - Yazi plugin names must use kebab-case; preserve names such as `smart-enter.yazi`.
 - Use cyan, lowercase `<key: action>` labels separated by two spaces for fzf keybinding hints. Use a top-bordered footer (`--footer-border=top`) for stacked previews, and a bottom-bordered header (`--header-border=bottom`, `--color=header:6`) for side-by-side previews.

@@ -2,6 +2,19 @@
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
   <match target="pattern">
+    <test name="prgname">
+      <string>alacritty</string>
+    </test>
+    <!-- Insert after the requested family, leaving the generic monospace default alone. -->
+    <test qual="first" name="family" compare="not_eq">
+      <string>monospace</string>
+    </test>
+    <edit name="family" mode="append" binding="strong">
+      <string>Monaspace Neon NF</string>
+      <string>Maple Mono</string>
+    </edit>
+  </match>
+  <match target="pattern">
     <test name="family">
       <string>sans-serif</string>
     </test>
