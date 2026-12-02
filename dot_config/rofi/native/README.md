@@ -42,8 +42,13 @@ upgrades. Commit rebuilt artifacts with their source changes.
 - Detached action errors and the latest recorder log are under
   `$XDG_RUNTIME_DIR/rofi_capture/`.
 
-`just rofi_check` exercises menu dispatch and the capture tools through isolated
-fixtures. `just rofi_capture_live` is an interactive Wayland check: it opens a
-real screenshot in Satty, records a test window you select, and verifies the PNG
-and MP4 with `ffprobe`. It defaults to no audio; pass `desktop`, `mic`, or `both`
+`just rofi_check` builds the launcher and plugin, then exercises menu dispatch
+and capture through isolated fixtures. For an interactive Wayland check, run:
+
+```sh
+python3 dot_config/rofi/native/test_capture.py --live none
+```
+
+It opens a screenshot in Satty, records a test window you select, and verifies
+the PNG and MP4 with `ffprobe`. Pass `desktop`, `mic`, or `both` instead of `none`
 to test AAC. The command prints and preserves its isolated output directory.

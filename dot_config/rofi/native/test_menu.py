@@ -42,10 +42,36 @@ def desktop_test(responses, selection=None):
                     return stdout
 
 
-def power_test(selection, *extra):
-    return subprocess.run([LAUNCHER, "power", "--dry-run", *extra],
-                          env=dict(os.environ, ROFI_RETV="1", ROFI_INFO=selection),
-                          capture_output=True, timeout=1)
+def check_power():
+    with tempfile.TemporaryDirectory(prefix="rofi_power_") as root:
+        for name in ("systemctl", "loginctl"):
+            stub = Path(root) / name
+            stub.write_text(f'#!/bin/sh\nprintf "{name} %s\\n" "$*" >&2\n')
+            stub.chmod(0o700)
+
+        def select(info, state="1"):
+            return subprocess.run([LAUNCHER, "power"], capture_output=True, timeout=1,
+                                  env=dict(os.environ, PATH=root, XDG_SESSION_ID="test-session",
+                                           ROFI_RETV=state, ROFI_INFO=info))
+
+        rows = select("", "0").stdout
+        assert [line.split(b"\x1f")[-1] for line in rows.splitlines() if b"\0info\x1f" in line] == [
+            b"power:shutdown", b"power:reboot", b"power:suspend", b"power:hibernate", b"power:logout"
+        ]
+        for action, command in (("shutdown", b"systemctl poweroff"), ("reboot", b"systemctl reboot"),
+                                ("logout", b"loginctl terminate-session test-session")):
+            pending = select(f"power:{action}")
+            assert pending.returncode == 0 and not pending.stderr
+            assert b"\x1fconfirm:" + action.encode() in pending.stdout
+            confirmed = select(f"confirm:{action}")
+            assert confirmed.returncode == 0 and confirmed.stderr == command + b"\n"
+        canceled = select("confirm:cancel")
+        assert canceled.returncode == 0 and not canceled.stderr
+        suspended = select("power:suspend")
+        assert suspended.returncode == 0 and suspended.stderr == b"systemctl suspend\n"
+        for invalid in ("confirm:suspend", "power:lockscreen", "power:unknown"):
+            result = select(invalid)
+            assert result.returncode != 0 and b"Invalid power selection" in result.stderr
 
 
 def main():
@@ -64,12 +90,7 @@ def main():
     disconnected = desktop_test([workspaces + outputs], "monitor|DP-3")
     assert b"That monitor disconnected" in disconnected and b"\x1fmonitor|DP-2" in disconnected
 
-    assert b"\x1fconfirm:shutdown" in power_test("power:shutdown").stdout
-    assert b"Selected: shutdown" in power_test("confirm:shutdown").stderr
-    assert not power_test("confirm:cancel").stderr
-    assert power_test("confirm:suspend").returncode != 0
-    assert power_test("power:shutdown", "--confirm=").returncode != 0
-    assert power_test("power:suspend", "--unknown-option").returncode != 0
+    check_power()
     print("Rofi menu checks passed.")
 
 

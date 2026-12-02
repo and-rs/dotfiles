@@ -151,14 +151,13 @@ void regionScreenshot() {
 }  // namespace
 
 int screenshot(const Arguments& args) {
-	if (args.size() != 1 ||
-	    (args[0] != "selection" && args[0] != "screen" && args[0] != "window")) {
+	if (args.size() != 1 || !captureTarget::valid(args[0])) {
 		notify("Screenshot failed", "Expected selection, window, or screen.", true);
 		return 2;
 	}
 	try {
 		waitForRofi();
-		if (args[0] == "selection") {
+		if (args[0] == captureTarget::selection) {
 			regionScreenshot();
 		} else {
 			focusedScreenshot(args[0]);

@@ -15,12 +15,9 @@ rofi_build:
 rofi_bench runs="7":
   python3 {{rofi_native}}/benchmark.py {{runs}}
 
-rofi_check:
+rofi_check: rofi_build
   python3 {{rofi_native}}/test_menu.py
   python3 {{rofi_native}}/test_capture.py
-
-rofi_capture_live audio="none":
-  python3 {{rofi_native}}/test_capture.py --live {{audio}}
 
 unmanaged:
   chezmoi --source (pwd) unmanaged -p absolute

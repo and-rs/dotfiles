@@ -44,26 +44,13 @@ std::string labelMarkup(std::string_view label) {
 	return "<span font=\"SF Pro 11\" rise=\"0pt\">" + escapeMarkup(label) + "</span>";
 }
 
-void row(std::string_view label,
-         std::string_view info,
-         unsigned icon,
-         bool disabled,
-         bool showIcon,
-         bool showText) {
+void row(std::string_view label, std::string_view info, unsigned icon, bool disabled) {
 	if (disabled) {
 		std::cout << "<span alpha=\"50%\">";
 	}
-	if (showIcon) {
-		// Match the optical baselines of Phosphor Bold 14 and SF Pro 11.
-		std::cout << "<span font=\"Phosphor-Bold 14\" rise=\"-2.875pt\">&#x" << std::hex << icon
-		          << std::dec << ";</span>";
-	}
-	if (showIcon && showText) {
-		std::cout << "  ";
-	}
-	if (showText) {
-		std::cout << labelMarkup(label);
-	}
+	// Match the optical baselines of Phosphor Bold 14 and SF Pro 11.
+	std::cout << "<span font=\"Phosphor-Bold 14\" rise=\"-2.875pt\">&#x" << std::hex << icon
+	          << std::dec << ";</span>  " << labelMarkup(label);
 	if (disabled) {
 		std::cout << "</span>";
 	}

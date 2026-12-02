@@ -79,10 +79,11 @@ def fixture(tool, args):
                 reply = json.loads(stream.readline())
                 print(reply["data"])
         return 0
-    if args == ["--list-monitors"]:
-        print("DP-2|Other monitor" if mode == "unsupported_monitor" else "DP-1|Test monitor")
-        return 0
     event(tool, args)
+    if mode == "unsupported_monitor":
+        print(f'display "{args[args.index("-w") + 1]}" not found, expected one of:', file=sys.stderr)
+        print("DP-2", file=sys.stderr)
+        return 1
     if mode == "kms_failure":
         print("gsr-kms-server is missing sys_admin cap", file=sys.stderr)
         return 1
@@ -288,7 +289,7 @@ class CaptureTest(unittest.TestCase):
         self.assertIn("KMS permission", self.events("notify")[-1][1])
         self.assertEqual(self.events("notify")[-1][-1], "critical")
         self.assertNotEqual(self.run_menu("record", "start", "screen", "none", mode="unsupported_monitor").returncode, 0)
-        self.assertIn("cannot capture DP-1", self.events("notify")[-1][1])
+        self.assertIn('display "DP-1" not found', self.events("notify")[-1][1])
         self.assertNotEqual(self.run_menu("record", "stop").returncode, 0)
         self.assertFalse(self.events("gsr-cli"))
 

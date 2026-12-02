@@ -6,6 +6,22 @@
 #include <optional>
 #include <string_view>
 
+namespace captureTarget {
+inline constexpr char selection[] = "selection";
+inline constexpr char window[] = "window";
+inline constexpr char screen[] = "screen";
+bool valid(std::string_view target);
+}  // namespace captureTarget
+
+namespace recordingAudio {
+inline constexpr char none[] = "none";
+inline constexpr char desktop[] = "desktop";
+inline constexpr char mic[] = "mic";
+inline constexpr char both[] = "both";
+// An empty source disables audio; no result means the ID is invalid.
+std::optional<std::string_view> source(std::string_view audio);
+}  // namespace recordingAudio
+
 enum class RecordingStatus { Idle, Starting, Active, Saving, Unavailable };
 
 struct Region {

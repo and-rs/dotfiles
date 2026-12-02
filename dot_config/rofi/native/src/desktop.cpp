@@ -154,9 +154,10 @@ void captureMenu(bool screenshots) {
 	if (status != RecordingStatus::Idle) {
 		recordingRow(status);
 	} else {
-		row("Selection", prefix + "selection", selectionIcon);
-		row(screenshots ? "Focused window" : "Window (pick in portal)", prefix + "window", window);
-		row("Focused screen", prefix + "screen", screen);
+		row("Selection", prefix + captureTarget::selection, selectionIcon);
+		row(screenshots ? "Focused window" : "Window (pick in portal)",
+		    prefix + captureTarget::window, window);
+		row("Focused screen", prefix + captureTarget::screen, screen);
 	}
 	row("Back", "root", back);
 }
@@ -165,15 +166,11 @@ void audioMenu(const std::string& target) {
 	menu("Recording audio");
 	metadata("message", "");
 	const std::string prefix = "start|" + target + '|';
-	row("No audio", prefix + "none", 0xE456);
-	row("Desktop audio", prefix + "desktop", screen);
-	row("Microphone", prefix + "mic", 0xE326);
-	row("Desktop + microphone", prefix + "both", 0xE450);
+	row("No audio", prefix + recordingAudio::none, 0xE456);
+	row("Desktop audio", prefix + recordingAudio::desktop, screen);
+	row("Microphone", prefix + recordingAudio::mic, 0xE326);
+	row("Desktop + microphone", prefix + recordingAudio::both, 0xE450);
 	row("Back", "recordings", back);
-}
-
-bool captureTarget(std::string_view target) {
-	return target == "selection" || target == "window" || target == "screen";
 }
 }  // namespace
 
@@ -193,9 +190,9 @@ int desktop(const std::filesystem::path& executable) {
 	    separator == std::string::npos ? std::string{} : selected.substr(separator + 1);
 	if (command == "screenshots" || command == "recordings") {
 		captureMenu(command == "screenshots");
-	} else if (command == "screenshot" && captureTarget(value)) {
+	} else if (command == "screenshot" && captureTarget::valid(value)) {
 		return launchCapture(executable, {"screenshot", value});
-	} else if (command == "record" && captureTarget(value)) {
+	} else if (command == "record" && captureTarget::valid(value)) {
 		audioMenu(value);
 	} else if (command == "stop-recording") {
 		return launchCapture(executable, {"record", "stop"});
@@ -204,8 +201,7 @@ int desktop(const std::filesystem::path& executable) {
 		if (split != std::string::npos) {
 			const auto target = value.substr(0, split);
 			const auto audio = value.substr(split + 1);
-			if (captureTarget(target) &&
-			    (audio == "none" || audio == "desktop" || audio == "mic" || audio == "both")) {
+			if (captureTarget::valid(target) && recordingAudio::source(audio)) {
 				return launchCapture(executable, {"record", "start", target, audio});
 			}
 		}

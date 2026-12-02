@@ -52,8 +52,7 @@ void launch(const std::filesystem::path& executable, const Arguments& args) {
 	               "-show",
 	               initial,
 	               "-modes",
-	               "drun,desktop:" + command + " desktop,calc,power:" + command +
-	                   " power --choices=shutdown/reboot/suspend/hibernate/logout",
+	               "drun,desktop:" + command + " desktop,calc,power:" + command + " power",
 	               "-no-drun-show-actions"};
 	if (!args.empty()) {
 		rofi.insert(rofi.end(), args.begin() + 1, args.end());
@@ -66,8 +65,8 @@ int main(int argc, char** argv) {
 	try {
 		if (argc > 1) {
 			const std::string_view command = argv[1];
-			if (command == "power") {
-				return power(Arguments(argv + 2, argv + argc));
+			if (command == "power" && argc == 2) {
+				return power();
 			}
 			if (command == "screenshot") {
 				return screenshot(Arguments(argv + 2, argv + argc));
@@ -83,7 +82,7 @@ int main(int argc, char** argv) {
 				launch(executable, Arguments(argv + 2, argv + argc));
 			}
 		}
-		std::cerr << "Usage: rofi_menu launch [tab] | desktop | power [OPTIONS] | screenshot "
+		std::cerr << "Usage: rofi_menu launch [tab] | desktop | power | screenshot "
 		             "TARGET | record start TARGET AUDIO | record stop\n";
 		return 2;
 	} catch (const std::exception& error) {

@@ -1,4 +1,5 @@
 #include "niri.h"
+#include "process.h"
 
 #include <poll.h>
 #include <sys/socket.h>
@@ -20,18 +21,6 @@ using Clock = std::chrono::steady_clock;
 // Every enabled mode can delay Rofi's first paint. Bound connect, send, and all replies together.
 constexpr auto budget = std::chrono::milliseconds(50);
 constexpr std::size_t maxReplySize = 8 * 1024 * 1024;
-
-struct Socket {
-	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-	~Socket() {
-		if (fd >= 0) {
-			close(fd);
-		}
-	}
-	Socket() = default;
-	Socket(const Socket&) = delete;
-	Socket& operator=(const Socket&) = delete;
-};
 
 bool waitFor(int fd, short events, Clock::time_point deadline) {
 	pollfd item{fd, events, 0};
@@ -90,16 +79,16 @@ std::vector<Json> readReplies(const std::vector<std::string_view>& requests) {
 		message += "\"\n";
 	}
 	const auto deadline = Clock::now() + budget;
-	const Socket socket;
-	if (!connectToNiri(socket.fd, deadline) || !sendRequests(socket.fd, message, deadline)) {
+	const FileDescriptor fd(socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+	if (!connectToNiri(fd.get(), deadline) || !sendRequests(fd.get(), message, deadline)) {
 		return replies;
 	}
 
 	std::size_t index = 0;
 	std::string pending;
-	while (index < expected && waitFor(socket.fd, POLLIN, deadline)) {
+	while (index < expected && waitFor(fd.get(), POLLIN, deadline)) {
 		char buffer[4096];
-		const auto count = recv(socket.fd, buffer, sizeof(buffer), 0);
+		const auto count = recv(fd.get(), buffer, sizeof(buffer), 0);
 		if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
 			continue;
 		}

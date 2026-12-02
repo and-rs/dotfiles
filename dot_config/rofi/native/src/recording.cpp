@@ -12,7 +12,6 @@
 #include <cstring>
 #include <fstream>
 #include <nlohmann/json.hpp>
-#include <sstream>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
@@ -164,29 +163,21 @@ std::string logTail(const fs::path& log) {
 }
 
 std::optional<Arguments> recordingTarget(const std::string& target) {
-	if (target == "selection") {
+	if (target == captureTarget::selection) {
 		const auto region = selectRegion();
 		if (!region) {
 			return std::nullopt;
 		}
 		return Arguments{"-w", "region", "-region", region->forRecorder()};
 	}
-	if (target == "window") {
+	if (target == captureTarget::window) {
 		return Arguments{"-w", "portal"};
 	}
 	const auto output = focusedOutput();
 	if (output.empty()) {
 		throw std::runtime_error("Niri could not identify the focused screen.");
 	}
-	const auto monitors = commandOutput({"gpu-screen-recorder", "--list-monitors"}, 3s);
-	std::istringstream lines(monitors.output);
-	std::string line;
-	while (monitors.status == 0 && std::getline(lines, line)) {
-		if (trim(line.substr(0, line.find('|'))) == output) {
-			return Arguments{"-w", output};
-		}
-	}
-	throw std::runtime_error("GPU Screen Recorder cannot capture " + output + ".");
+	return Arguments{"-w", output};
 }
 
 int watchRecorder(pid_t pid, const Session& session, const fs::path& log, bool portal) {
@@ -233,14 +224,12 @@ int watchRecorder(pid_t pid, const Session& session, const fs::path& log, bool p
 		throw std::runtime_error("The recorder exited without confirming a save. Check " +
 		                         session.output.string() + " and " + log.string());
 	}
-	const auto previousLine = details.find_last_of('\n');
-	const auto lastLine =
-	    details.substr(previousLine == std::string::npos ? 0 : previousLine + 1, 200);
-	throw std::runtime_error("The recorder exited before capturing a frame. " + lastLine +
+	const auto recent = details.size() > 200 ? details.substr(details.size() - 200) : details;
+	throw std::runtime_error("The recorder exited before capturing a frame. " + recent +
 	                         " Log: " + log.string());
 }
 
-int startRecording(const std::string& target, const std::string& audio) {
+int startRecording(const std::string& target, std::string_view audioSource) {
 	const auto root = captureDirectory();
 	ensureCaptureDirectory(root);
 	const FileDescriptor owner(
@@ -281,18 +270,12 @@ int startRecording(const std::string& target, const std::string& audio) {
 	args.insert(args.end(), {"-f", "60", "-k", "h264", "-encoder", "gpu", "-fallback-cpu-encoding",
 	                         "yes", "-ipc", session.socket().string(), "-write-first-frame-ts",
 	                         "yes", "-o", session.output.string()});
-	if (audio != "none") {
-		std::string source = "default_output";
-		if (audio == "mic") {
-			source = "default_input";
-		} else if (audio == "both") {
-			source += "|default_input";
-		}
-		args.insert(args.end(), {"-a", std::move(source), "-ac", "aac"});
+	if (!audioSource.empty()) {
+		args.insert(args.end(), {"-a", std::string(audioSource), "-ac", "aac"});
 	}
 	const auto pid =
 	    spawn(std::move(args), {.input = devNull, .output = logFile.get(), .error = logFile.get()});
-	return watchRecorder(pid, session, log, target == "window");
+	return watchRecorder(pid, session, log, target == captureTarget::window);
 }
 
 int stopRecording() {
@@ -387,10 +370,10 @@ int recording(const Arguments& args) {
 		if (args.size() == 1 && args[0] == "stop") {
 			return stopRecording();
 		}
-		if (args.size() == 3 && args[0] == "start" &&
-		    (args[1] == "selection" || args[1] == "screen" || args[1] == "window") &&
-		    (args[2] == "none" || args[2] == "desktop" || args[2] == "mic" || args[2] == "both")) {
-			return startRecording(args[1], args[2]);
+		if (args.size() == 3 && args[0] == "start" && captureTarget::valid(args[1])) {
+			if (const auto audio = recordingAudio::source(args[2])) {
+				return startRecording(args[1], *audio);
+			}
 		}
 		notify("Screen recording failed", "Expected record start TARGET AUDIO or record stop.",
 		       true);

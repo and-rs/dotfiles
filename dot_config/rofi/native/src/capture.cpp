@@ -16,6 +16,26 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 }  // namespace
 
+bool captureTarget::valid(std::string_view target) {
+	return target == selection || target == window || target == screen;
+}
+
+std::optional<std::string_view> recordingAudio::source(std::string_view audio) {
+	if (audio == none) {
+		return std::string_view{};
+	}
+	if (audio == desktop) {
+		return "default_output";
+	}
+	if (audio == mic) {
+		return "default_input";
+	}
+	if (audio == both) {
+		return "default_output|default_input";
+	}
+	return std::nullopt;
+}
+
 int launchCapture(const std::filesystem::path& executable, Arguments args) {
 	try {
 		const auto directory = captureDirectory();
