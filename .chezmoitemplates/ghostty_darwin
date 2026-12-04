@@ -4,8 +4,6 @@ command = /run/current-system/sw/bin/nu
 config-file = fonts.ghostty
 
 fullscreen = false
-window-padding-y = 0
-window-padding-x = 0
 window-decoration = false
 macos-option-as-alt = true
 auto-update-channel = stable
@@ -27,7 +25,6 @@ config-file = themes/current
 custom-shader-animation = false
 #custom-shader = shaders/cursor_wire.glsl
 #custom-shader = shaders/crt.glsl
-#custom-shader = shaders/dot_matrix.glsl
 #custom-shader = shaders/glow.glsl
 
 window-padding-x = 0
@@ -38,7 +35,6 @@ adjust-icon-height = 8
 adjust-cell-height = 6
 adjust-cursor-height = 0
 adjust-cursor-thickness = 3
-cursor-style-blink = false
 
 #--- KEYBINDS ---#
 keybind = clear

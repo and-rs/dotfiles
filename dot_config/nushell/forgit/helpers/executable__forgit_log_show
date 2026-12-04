@@ -1,21 +1,21 @@
 #!/usr/bin/env nu
 
-export def main [line: string] {
-  let clean_line = ($line | ansi strip)
-  let sha = ($clean_line | parse --regex '\b(?P<sha>[0-9a-fA-F]{7,40})\b' | get 0?.sha? | default "")
+use ../../nushelter/clip.nu clip-copy
 
-  if ($sha | is-empty) {
+export def main [commit: string, --preview, --copy] {
+  # Graph connector rows have no commit field.
+  if $commit !~ '^(?:[0-9a-f]{40}|[0-9a-f]{64})$' { return }
+  if $copy {
+    $commit | clip-copy
     return
   }
 
-  let root = (git rev-parse --show-toplevel | str trim)
   let has_delta = (which delta | is-not-empty)
-
-  with-env {
-    GIT_PAGER_IN_USE: "true"
-    LESS: "-R -c -+X -+F"
-  } {
-    git -C $root show --color=always $sha
-    | if $has_delta { delta --paging=always } else { less -R }
+  with-env {GIT_PAGER_IN_USE: "true", LESS: "-R -c -+X -+F"} {
+    if $preview {
+      git show --color=always -U3 $commit | if $has_delta { delta --paging=never } else { cat }
+    } else {
+      git show --color=always $commit | if $has_delta { delta --paging=always } else { less -R }
+    }
   }
 }

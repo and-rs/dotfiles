@@ -30,32 +30,24 @@ def open-quickfix [entries: list] {
   run-external $env.EDITOR "-c" $set_list "-c" "cfirst" "-c" "copen" "-c" "wincmd p"
 }
 
-def model [] {
-  let root = (repo-root)
-  let state_file = (state-path $root)
-  if not ($state_file | path exists) {
-    error make {msg: "No model quickfix list has been stored for this repository"}
-  }
-
-  let state = (
-    try { open $state_file } catch {|error|
-      error make {msg: $"Could not read model quickfix state: ($error.msg)"}
-    }
-  )
-  if $state.worktree != $root {
-    error make {msg: "The stored quickfix list belongs to a different repository"}
-  }
-
-  open-quickfix $state.entries
-}
-
-def main [mode: string = "model"] {
+def main [] {
   try {
-    if $mode == "model" {
-      model
-    } else {
-      error make {msg: $"Unsupported quickfix mode: ($mode)"}
+    let root = (repo-root)
+    let state_file = (state-path $root)
+    if not ($state_file | path exists) {
+      error make {msg: "No model quickfix list has been stored for this repository"}
     }
+
+    let state = (
+      try { open $state_file } catch {|error|
+        error make {msg: $"Could not read model quickfix state: ($error.msg)"}
+      }
+    )
+    if $state.worktree != $root {
+      error make {msg: "The stored quickfix list belongs to a different repository"}
+    }
+
+    open-quickfix $state.entries
   } catch {|error|
     let message = ($error.msg? | default "An unexpected quickfix error occurred")
     print ""
