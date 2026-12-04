@@ -66,60 +66,42 @@ function BranchTicker(props: { branch: string; maxWidth: number }) {
   return <>{frame()}</>;
 }
 
-function NoBranchLocation(props: {
-  path: string;
-  locationWidth: () => number;
-}) {
-  const fixedWidth = stringWidth(" Ρ ·  (no branch) ");
-  const pathWidth = () =>
-    Math.min(pathWidthLimit, Math.max(1, props.locationWidth() - fixedWidth));
-  return <>{` Ρ · ${compactPath(props.path, pathWidth())} (no branch) `}</>;
-}
+const noBranchLabelWidth = stringWidth(" Ρ ·  (no branch) ");
+const branchLabelWidth = stringWidth(" Ρ ·  () ");
 
 function FooterLocation(props: {
   path: string;
   branch: string | undefined;
-  statsWidth: number;
-  statusWidth: number;
-  titleWidth: number;
   width: number;
   bg: ColorInput;
   fg: ColorInput;
 }) {
-  const locationWidth = () =>
-    Math.max(
-      0,
-      props.width - props.statsWidth - props.statusWidth - props.titleWidth - 3,
+  const noBranchPath = () =>
+    compactPath(
+      props.path,
+      Math.min(pathWidthLimit, props.width - noBranchLabelWidth),
     );
 
   return (
-    <Show
-      when={
-        props.width >= locationMinWidth &&
-        locationWidth() >= stringWidth(" Ρ ·  (no branch) ") + 1
-      }
-    >
+    <Show when={props.width > noBranchLabelWidth}>
       <text bg={props.bg} fg={props.fg} wrapMode="none">
         <Show
           when={props.branch}
-          fallback={
-            <NoBranchLocation path={props.path} locationWidth={locationWidth} />
-          }
+          fallback={` Ρ · ${noBranchPath()} (no branch) `}
         >
           {(branch: () => string) => {
-            const fixedWidth = stringWidth(" Ρ ·  () ");
-            const maxPathWidth = () =>
-              Math.min(
-                pathWidthLimit,
-                Math.max(1, Math.floor((locationWidth() - fixedWidth) * 0.6)),
+            const availableWidth = () => props.width - branchLabelWidth;
+            const path = () =>
+              compactPath(
+                props.path,
+                Math.min(pathWidthLimit, Math.floor(availableWidth() * 0.6)),
               );
-            const path = () => compactPath(props.path, maxPathWidth());
             const branchWidth = () =>
               Math.max(
                 1,
                 Math.min(
                   branchWidthLimit,
-                  locationWidth() - fixedWidth - stringWidth(path()),
+                  availableWidth() - stringWidth(path()),
                 ),
               );
 
@@ -171,66 +153,43 @@ export default Plugin.define({
           Math.min(titleWidthReserve, stringWidth(title()));
 
         const stats = createMemo(() => {
-          let currentTokens: number | undefined;
-          let assistantModel: { providerID: string; id: string } | undefined;
-          let contextWindow: number | undefined;
-
-          if (props.sessionID) {
-            const messages = context.data.session.message.list(props.sessionID);
-            let end = messages.length;
-            const revert = session()?.revert;
-            if (revert) {
-              const messageID = revert.messageID;
-              const revertedMessage = messages.findIndex(
-                (message) => message.id === messageID,
-              );
-              if (revertedMessage !== -1) end = revertedMessage;
-            }
-
-            for (let index = end - 1; index >= 0; index--) {
-              const message = messages[index];
-              if (
-                message?.type === "compaction" &&
-                message.status === "completed"
-              ) {
-                break;
-              }
-              if (message?.type !== "assistant" || !message.tokens) continue;
-
-              const tokens =
-                message.tokens.input +
-                message.tokens.output +
-                message.tokens.reasoning +
-                message.tokens.cache.read +
-                message.tokens.cache.write;
-              if (tokens <= 0) continue;
-
-              currentTokens = tokens;
-              assistantModel = message.model;
-              break;
-            }
+          if (!props.sessionID) return;
+          const messages = context.data.session.message.list(props.sessionID);
+          let end = messages.length;
+          const revert = session()?.revert;
+          if (revert) {
+            const revertedMessage = messages.findIndex(
+              (message) => message.id === revert.messageID,
+            );
+            if (revertedMessage !== -1) end = revertedMessage;
           }
 
-          if (assistantModel) {
+          for (let index = end - 1; index >= 0; index--) {
+            const message = messages[index];
+            if (
+              message?.type === "compaction" &&
+              message.status === "completed"
+            ) {
+              return;
+            }
+            if (message?.type !== "assistant" || !message.tokens) continue;
+
+            const { input, output, reasoning, cache } = message.tokens;
+            const tokens =
+              input + output + reasoning + cache.read + cache.write;
+            if (tokens <= 0) continue;
+
+            const { providerID, id } = message.model;
             const model = context.data.location.model
               .list(sessionLocation())
               ?.find(
-                (entry) =>
-                  entry.providerID === assistantModel.providerID &&
-                  entry.id === assistantModel.id,
+                (entry) => entry.providerID === providerID && entry.id === id,
               );
-            contextWindow = model?.limit.context;
-          }
+            const contextWindow = model?.limit.context;
+            if (!contextWindow || contextWindow <= 0) return;
 
-          if (
-            currentTokens !== undefined &&
-            contextWindow &&
-            contextWindow > 0
-          ) {
-            const current = formatTokens(currentTokens);
-            const window = formatTokens(contextWindow);
-            const percentage = `${Math.round((currentTokens / contextWindow) * 100)}%`;
-            return ` Σ · ${current} / ${window} (${percentage}) `;
+            const percentage = Math.round((tokens / contextWindow) * 100);
+            return ` Σ · ${formatTokens(tokens)} / ${formatTokens(contextWindow)} (${percentage}%) `;
           }
         });
 
@@ -257,7 +216,16 @@ export default Plugin.define({
             return value;
           }
         };
-        const statsWidth = () => stringWidth(visibleStats() ?? "");
+        const locationWidth = () => {
+          if (width() < locationMinWidth) return 0;
+          return (
+            width() -
+            statusWidth() -
+            titleWidth() -
+            stringWidth(visibleStats() ?? "") -
+            3
+          );
+        };
 
         return (
           <box
@@ -316,10 +284,7 @@ export default Plugin.define({
               <FooterLocation
                 path={path()}
                 branch={branch()}
-                statsWidth={statsWidth()}
-                statusWidth={statusWidth()}
-                titleWidth={titleWidth()}
-                width={width()}
+                width={locationWidth()}
                 bg={textColor}
                 fg={backgroundColor}
               />

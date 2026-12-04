@@ -42,7 +42,7 @@ const quickfixArgsSchema = {
   additionalProperties: false,
 } as const;
 
-export interface QuickfixLocationInput {
+interface QuickfixLocationInput {
   path: string;
   line: number;
   column?: number;
@@ -53,22 +53,11 @@ interface QuickfixArgs {
   locations: QuickfixLocationInput[];
 }
 
-export interface QuickfixEntry {
+interface QuickfixEntry {
   filename: string;
   lnum: number;
   col: number;
   text: string;
-}
-
-export interface PreparedQuickfix {
-  entries: QuickfixEntry[];
-  worktree: string;
-}
-
-export interface QuickfixState {
-  worktree: string;
-  entries: QuickfixEntry[];
-  updated_at: string;
 }
 
 function isInside(root: string, target: string): boolean {
@@ -146,10 +135,10 @@ async function prepareLocation(
   };
 }
 
-export async function prepareQuickfix(
+async function prepareQuickfix(
   directory: string,
   inputs: QuickfixLocationInput[],
-): Promise<PreparedQuickfix> {
+) {
   if (!inputs.length) {
     throw new Error("At least one quickfix location is required.");
   }
@@ -180,18 +169,13 @@ function statePath(worktree: string): string {
 async function saveQuickfixState(
   worktree: string,
   entries: QuickfixEntry[],
-): Promise<string> {
+): Promise<void> {
   const target = statePath(worktree);
   const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
-  const state: QuickfixState = {
-    worktree,
-    entries,
-    updated_at: new Date().toISOString(),
-  };
 
   await mkdir(path.dirname(target), { recursive: true });
   try {
-    await writeFile(temporary, `${JSON.stringify(state)}\n`, {
+    await writeFile(temporary, `${JSON.stringify({ worktree, entries })}\n`, {
       encoding: "utf8",
       mode: 0o600,
     });
@@ -199,7 +183,6 @@ async function saveQuickfixState(
   } finally {
     await rm(temporary, { force: true });
   }
-  return target;
 }
 
 export default Plugin.define({
