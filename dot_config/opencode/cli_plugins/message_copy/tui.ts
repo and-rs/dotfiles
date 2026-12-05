@@ -4,7 +4,7 @@ import {
   createHostClipboard,
   createRendererClipboardAdapter,
 } from "@opentui/core";
-import { copyResponse } from "./copy_response";
+import { copyResponse, copyTitles } from "./copy_response";
 
 export default Plugin.define({
   id: "message-copy",
@@ -34,7 +34,7 @@ export default Plugin.define({
       commands: [
         {
           id: "message-copy.pick",
-          title: "Copy an agent response",
+          title: copyTitles.response,
           palette: true,
           slash: { name: "copy-response" },
           enabled,
@@ -42,7 +42,7 @@ export default Plugin.define({
         },
         {
           id: "message-copy.code",
-          title: "Copy a code block from the latest reply",
+          title: copyTitles.code,
           bind: "ctrl+y",
           palette: true,
           slash: { name: "copy-code" },

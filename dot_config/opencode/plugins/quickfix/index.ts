@@ -135,30 +135,6 @@ async function prepareLocation(
   };
 }
 
-async function prepareQuickfix(
-  directory: string,
-  inputs: QuickfixLocationInput[],
-) {
-  if (!inputs.length) {
-    throw new Error("At least one quickfix location is required.");
-  }
-  if (inputs.length > MAX_LOCATIONS) {
-    throw new Error(`Quickfix supports at most ${MAX_LOCATIONS} locations.`);
-  }
-
-  const root = await worktreePath(directory);
-  const entries: QuickfixEntry[] = [];
-
-  for (const input of inputs) {
-    entries.push(await prepareLocation(root, directory, input));
-  }
-
-  return {
-    entries,
-    worktree: root,
-  };
-}
-
 function statePath(worktree: string): string {
   const stateHome =
     process.env.XDG_STATE_HOME ?? path.join(homedir(), ".local", "state");
@@ -167,9 +143,15 @@ function statePath(worktree: string): string {
 }
 
 async function saveQuickfixState(
-  worktree: string,
-  entries: QuickfixEntry[],
+  directory: string,
+  locations: QuickfixLocationInput[],
 ): Promise<void> {
+  const worktree = await worktreePath(directory);
+  const entries: QuickfixEntry[] = [];
+  for (const location of locations) {
+    entries.push(await prepareLocation(worktree, directory, location));
+  }
+
   const target = statePath(worktree);
   const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
 
@@ -195,17 +177,13 @@ export default Plugin.define({
           "Validate source locations and store them as the latest model quickfix list for this worktree. Open it with the tmux quickfix binding.",
         input: quickfixArgsSchema,
         async execute(input, context) {
-          const args = input as QuickfixArgs;
+          const { locations } = input as QuickfixArgs;
           const session = await ctx.session.get({
             sessionID: context.sessionID,
           });
-          const prepared = await prepareQuickfix(
-            session.location.directory,
-            args.locations,
-          );
-          await saveQuickfixState(prepared.worktree, prepared.entries);
+          await saveQuickfixState(session.location.directory, locations);
 
-          const count = prepared.entries.length;
+          const count = locations.length;
           let noun: string;
           if (count === 1) {
             noun = "location";

@@ -12,16 +12,19 @@ type CopyContext = {
   };
 };
 
+export const copyTitles = {
+  response: "Copy an agent response",
+  code: "Copy a code block from the latest reply",
+};
+
 const picker = {
   response: {
     subject: "Response",
-    title: "Copy an agent response",
     placeholder: "Search response snippets…",
     limit: 100,
   },
   code: {
     subject: "Code block",
-    title: "Copy a code block from the latest reply",
     placeholder: "Search code blocks…",
     limit: 20,
   },
@@ -60,7 +63,7 @@ export async function copyResponse(
   const route = context.ui.router.current();
   if (route.type !== "session" || signal.aborted) return;
 
-  const { subject, title, placeholder, limit } = picker[mode];
+  const { subject, placeholder, limit } = picker[mode];
   const isCurrentSession = () => {
     const current = context.ui.router.current();
     return (
@@ -73,9 +76,9 @@ export async function copyResponse(
   try {
     const options: DialogSelectOption<string>[] = [];
     let pagination: { order: "desc" } | { cursor: string } = { order: "desc" };
-    let foundLatestReply = false;
+    let emptyMessage = "No assistant responses to copy.";
 
-    while (!signal.aborted) {
+    replies: while (!signal.aborted) {
       const page = await context.client.message.list(
         {
           sessionID: route.sessionID,
@@ -97,8 +100,8 @@ export async function copyResponse(
 
         if (mode === "code") {
           options.push(...codeOptions(text));
-          foundLatestReply = true;
-          break;
+          emptyMessage = "No code blocks in the latest reply.";
+          break replies;
         }
 
         let title = text.replace(/\s+/gu, " ").trim();
@@ -110,23 +113,21 @@ export async function copyResponse(
         });
       }
 
-      if (foundLatestReply || !page.cursor.next) break;
+      if (!page.cursor.next) break;
       pagination = { cursor: page.cursor.next };
     }
 
     if (!isCurrentSession()) return;
     if (options.length === 0) {
-      let message = "No assistant responses to copy.";
-      if (foundLatestReply) message = "No code blocks in the latest reply.";
       context.ui.toast.show({
-        message,
+        message: emptyMessage,
         variant: "info",
       });
       return;
     }
 
     const text = await context.ui.dialog.select({
-      title,
+      title: copyTitles[mode],
       placeholder,
       options,
     });

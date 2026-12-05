@@ -121,10 +121,7 @@ function FooterLocation(props: {
 
 export default Plugin.define({
   id: "context-footer",
-  async setup(context) {
-    const location = context.location ?? context.data.location.default();
-    await context.data.location.vcs.sync(location);
-
+  setup(context) {
     context.ui.slot({
       replace: "prompt.footer",
       render: (props) => {
@@ -135,18 +132,23 @@ export default Plugin.define({
           if (props.sessionID) return context.data.session.get(props.sessionID);
         });
         const sessionLocation = createMemo(
-          () => session()?.location ?? context.location ?? location,
+          () =>
+            session()?.location ??
+            context.location ??
+            context.data.location.default(),
         );
         createEffect(() => {
-          void context.data.location.model
-            .sync(sessionLocation())
-            .catch((error: unknown) => {
-              context.ui.toast.show({
-                title: "Context footer",
-                message: `Failed to load model limits: ${String(error)}`,
-                variant: "error",
-              });
+          const location = sessionLocation();
+          void Promise.all([
+            context.data.location.model.sync(location),
+            context.data.location.vcs.sync(location),
+          ]).catch((error: unknown) => {
+            context.ui.toast.show({
+              title: "Context footer",
+              message: `Failed to load location data: ${String(error)}`,
+              variant: "error",
             });
+          });
         });
         const title = () => session()?.title || "New session";
         const titleWidth = () =>
@@ -194,11 +196,8 @@ export default Plugin.define({
         });
 
         const branch = () =>
-          context.data.location.vcs.info(location)?.branch.current;
-        const path = () =>
-          context.ui.format.path(
-            session()?.location.directory ?? location.directory,
-          );
+          context.data.location.vcs.info(sessionLocation())?.branch.current;
+        const path = () => context.ui.format.path(sessionLocation().directory);
         const isRunning = () => {
           if (!props.sessionID) return false;
           return context.data.session.status(props.sessionID) === "running";
