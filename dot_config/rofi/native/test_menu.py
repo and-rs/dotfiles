@@ -44,31 +44,52 @@ def desktop_test(responses, selection=None):
 
 def check_power():
     with tempfile.TemporaryDirectory(prefix="rofi_power_") as root:
+        log = Path(root) / "action"
         for name in ("systemctl", "loginctl"):
             stub = Path(root) / name
-            stub.write_text(f'#!/bin/sh\nprintf "{name} %s\\n" "$*" >&2\n')
+            stub.write_text(f'''#!/bin/sh
+printf '{name} %s\\n' "$*" > "$ACTION_LOG"
+if [ "$FAIL_ACTION" = 1 ]; then
+    printf 'Inhibited by Caffeine & idle\\nMore details\\n' >&2
+    exit 1
+fi
+''')
             stub.chmod(0o700)
 
-        def select(info, state="1"):
+        def select(info, state="1", session="test-session", fail=False):
+            log.unlink(missing_ok=True)
             return subprocess.run([LAUNCHER, "power"], capture_output=True, timeout=1,
-                                  env=dict(os.environ, PATH=root, XDG_SESSION_ID="test-session",
+                                  env=dict(os.environ, PATH=root, XDG_SESSION_ID=session,
+                                           ACTION_LOG=str(log), FAIL_ACTION=str(int(fail)),
                                            ROFI_RETV=state, ROFI_INFO=info))
 
         rows = select("", "0").stdout
-        assert [line.split(b"\x1f")[-1] for line in rows.splitlines() if b"\0info\x1f" in line] == [
+        entries = [line for line in rows.splitlines() if b"\0info\x1f" in line]
+        assert [line.split(b"\x1f")[-1] for line in entries] == [
             b"power:shutdown", b"power:reboot", b"power:suspend", b"power:hibernate", b"power:logout"
         ]
-        for action, command in (("shutdown", b"systemctl poweroff"), ("reboot", b"systemctl reboot"),
-                                ("logout", b"loginctl terminate-session test-session")):
+        assert len({line.split(b"&#x", 1)[1].split(b";", 1)[0] for line in entries}) == len(entries)
+
+        systemctl = "systemctl --check-inhibitors=yes "
+        for action, command in (("shutdown", systemctl + "poweroff"), ("reboot", systemctl + "reboot"),
+                                ("logout", "loginctl terminate-session -- test-session")):
             pending = select(f"power:{action}")
-            assert pending.returncode == 0 and not pending.stderr
+            assert pending.returncode == 0 and not log.exists()
             assert b"\x1fconfirm:" + action.encode() in pending.stdout
             confirmed = select(f"confirm:{action}")
-            assert confirmed.returncode == 0 and confirmed.stderr == command + b"\n"
+            assert confirmed.returncode == 0 and not confirmed.stdout
+            assert log.read_text().strip() == command
         canceled = select("confirm:cancel")
-        assert canceled.returncode == 0 and not canceled.stderr
-        suspended = select("power:suspend")
-        assert suspended.returncode == 0 and suspended.stderr == b"systemctl suspend\n"
+        assert canceled.returncode == 0 and not log.exists()
+        for action in ("suspend", "hibernate"):
+            result = select(f"power:{action}")
+            assert result.returncode == 0 and not result.stdout
+            assert log.read_text().strip() == systemctl + action
+        failed = select("power:suspend", fail=True)
+        assert failed.returncode == 0 and b"Suspend failed: Inhibited by Caffeine &amp; idle" in failed.stdout
+        assert b"\x1fpower:suspend" in failed.stdout
+        missing_session = select("confirm:logout", session="")
+        assert b"XDG_SESSION_ID is missing" in missing_session.stdout and not log.exists()
         for invalid in ("confirm:suspend", "power:lockscreen", "power:unknown"):
             result = select(invalid)
             assert result.returncode != 0 and b"Invalid power selection" in result.stderr
