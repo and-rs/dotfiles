@@ -81,7 +81,8 @@ function harness(
     writes,
     dialogs,
     toasts,
-    run: () => copyResponse(context, clipboard, controller.signal),
+    run: (mode?: Parameters<typeof copyResponse>[3]) =>
+      copyResponse(context, clipboard, controller.signal, mode),
   };
 }
 
@@ -309,5 +310,65 @@ describe("copy response", () => {
 
     assert.equal(test.toasts[0]?.variant, "error");
     assert.equal(test.toasts[0]?.message, "Clipboard disconnected");
+  });
+});
+
+describe("copy code", () => {
+  it("picks blocks from the latest visible reply and preserves the selected code", async () => {
+    const raw = "\n  echo 'a < b'\t\n\n";
+    const latest = assistant(
+      "latest",
+      `Inline \`code\`\n\n\`\`\`ts\nconst x = 1;\n\`\`\`\n\n~~~~sh\n${raw}~~~~\n\n\`\`\`\nincomplete`,
+    );
+    const test = harness(
+      [
+        { data: [assistant("blank", "\n")], cursor: { next: "latest" } },
+        {
+          data: [latest, assistant("older", "```\nolder\n```")],
+          cursor: { next: "older" },
+        },
+      ],
+      1,
+    );
+
+    await test.run("code");
+
+    assert.equal(test.requests.length, 2);
+    assert.deepEqual(test.dialogs[0]?.options, [
+      { title: "1. const x = 1;", description: "ts", value: "const x = 1;\n" },
+      { title: "2. echo 'a < b'", description: "sh", value: raw },
+    ]);
+    assert.equal(test.writes[0]?.[0], raw);
+  });
+
+  it("does not search older replies when the latest visible reply has no blocks", async () => {
+    const test = harness([
+      {
+        data: [assistant("latest", "No blocks.")],
+        cursor: { next: "older" },
+      },
+    ]);
+
+    await test.run("code");
+
+    assert.equal(test.requests.length, 1);
+    assert.deepEqual(test.dialogs, []);
+    assert.deepEqual(test.writes, []);
+    assert.equal(
+      test.toasts[0]?.message,
+      "No code blocks in the latest reply.",
+    );
+  });
+
+  it("opens the picker for a single block and leaves the clipboard unchanged on cancel", async () => {
+    const test = harness(
+      [{ data: [assistant("latest", "```\none\n```")], cursor: {} }],
+      -1,
+    );
+
+    await test.run("code");
+
+    assert.equal(test.dialogs[0]?.options.length, 1);
+    assert.deepEqual(test.writes, []);
   });
 });

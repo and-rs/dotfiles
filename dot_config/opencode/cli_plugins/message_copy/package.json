@@ -5,7 +5,8 @@
     "./tui": "./tui.ts"
   },
   "dependencies": {
-    "@opencode/plugin": "2.0.22"
+    "@opencode/plugin": "2.0.22",
+    "marked": "17.0.1"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.5.14"

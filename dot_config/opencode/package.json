@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@opencode/plugin": "2.0.22",
+    "marked": "17.0.1",
     "string-width": "^7.2.0"
   },
   "devDependencies": {
