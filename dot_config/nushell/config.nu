@@ -67,7 +67,8 @@ export-env {
   $env._ZO_FZF_OPTS = [$zoxide_opts "--padding=1,0,0,1"] | str join " "
 }
 
-if $nu.is-interactive and (($env.TMUX? | default "" | is-empty)) and ((which tmux | is-empty) == false) {
+# NT=1 skips tmux auto-start for this launch.
+if $nu.is-interactive and ($env.NT? != "1") and ($env.TMUX? | default "" | is-empty) and (not (which tmux | is-empty)) {
   exec tmux -u new -s alpha -A -D
 }
 
