@@ -1,11 +1,17 @@
 ---
 name: nu_syntax
-description: Nushell syntax reference and common patterns. Load when writing, editing, or debugging nushell scripts or config files, or when translating bash to nushell.
+description: Nushell syntax, common patterns, and command formatting. Use when writing, editing, or debugging Nushell scripts or config, or translating Bash to Nushell.
 ---
 
 # Nushell Syntax Reference
 
 Official docs: https://www.nushell.sh/book/ Command reference: https://www.nushell.sh/commands/ Cookbook: https://www.nushell.sh/cookbook/
+
+For Bash or POSIX shell conversions, read [bash_to_nushell.md](bash_to_nushell.md) before translating.
+
+Check the project's supported Nu versions before using newer syntax; `nu --version` reports the local version.
+For a saved script, run `nu-check --debug path/to/script.nu` from Nushell (add `--as-module` for a module).
+This checks parsing without running the script; test runtime behavior separately.
 
 ## Variables
 
@@ -31,11 +37,11 @@ $"path: ($env.HOME)/bin"
 ```nu
 ls | where type == dir | get name
 [1 2 3] | each {|x| $x * 2}
-"hello" | str upcase
+"hello" | str uppercase
 cmd | str trim
 ```
 
-No `$()` substitution — use `(expr)` inline or `let result = (cmd)`.
+No `$()` substitution. Use `(expr)` inline or `let result = (cmd)`.
 
 Multiline expressions wrap in `()`:
 
@@ -46,7 +52,7 @@ let result = (
   ls
   | where type == dir
   | get name
-  | str upcase
+  | str uppercase
 )
 ```
 
@@ -60,7 +66,7 @@ or
 )
 ```
 
-Pipes also continue naturally after `|` at end of line without parens:
+Pipelines can also continue on lines that begin with `|`, without parens:
 
 ```nu
 ls
@@ -68,15 +74,16 @@ ls
 | get name
 ```
 
-## No && / || / ; Equivalents
+## Sequencing and Exit Status
 
 ```nu
 # sequential: newline or semicolon
 cmd1
 cmd2
 
-# conditional chaining
-if (cmd | complete).exit_code == 0 { next-cmd }
+# branch on the exit status of an external command
+let result = (cmd | complete)
+if $result.exit_code == 0 { next-cmd }
 
 # or / and in conditions
 if $a > 0 and $b < 10 { ... }
@@ -85,7 +92,7 @@ if $a == "" or $b == "" { ... }
 
 ## Conditionals
 
-`if` is an expression — it returns a value.
+`if` is an expression and returns a value.
 
 ```nu
 let label = if $x > 0 { "pos" } else { "neg" }
@@ -103,14 +110,14 @@ if $x > 0 {
 
 ```nu
 for item in $list { print $item }
-for i in 0..10 { print $i }
+for i in 0..<10 { print $i }
 
 while $cond { ... }
 
 # functional style (preferred)
 $list | each {|x| $x * 2}
-$list | filter {|x| $x > 0}
-$list | reduce {|acc x| $acc + $x}
+$list | where {|x| $x > 0}
+$list | reduce {|item acc| $acc + $item}
 ```
 
 ## Closures
@@ -146,8 +153,8 @@ not-in [a b c]
 ## Type Annotations & Defs
 
 ```nu
-def greet [name: string, --loud (-l): bool] {
-  if $loud { $"HELLO ($name | str upcase)" } else { $"hello ($name)" }
+def greet [name: string, --loud (-l)] {
+  if $loud { $"HELLO ($name | str uppercase)" } else { $"hello ($name)" }
 }
 
 def --env set-cwd [path: string] {
@@ -180,8 +187,8 @@ let result = try { risky-cmd } catch { null }
 ## Common Checks
 
 ```nu
-which nvim | is-empty              # command exists?
-($path | path exists)              # file exists?
+which nvim | is-not-empty          # command exists?
+($path | path exists)              # path exists?
 ($list | is-empty)                 # empty?
 ($str | str contains "sub")        # substring?
 ```
@@ -241,19 +248,3 @@ zig build run -- files --cwd .
 
 - Use `do { ... }` only when block semantics are needed, not for ordinary sequential commands.
 - Do not prefix external commands with `^` unless you must bypass Nushell command/alias resolution.
-
-## Key Bash Gotchas
-
-| Bash                   | Nushell                           |
-| ---------------------- | --------------------------------- |
-| `$VAR`                 | `$env.VAR`                        |
-| `$(cmd)`               | `(cmd)`                           |
-| `"${var}"`             | `$"($var)"`                       |
-| `export FOO=bar`       | `$env.FOO = "bar"`                |
-| `cmd1 && cmd2`         | `cmd1; cmd2` or `if ... { cmd2 }` |
-| `[[ -f path ]]`        | `($path \| path exists)`          |
-| `arr=(a b c)`          | `let arr = [a b c]`               |
-| `${arr[@]}`            | `$arr`                            |
-| `for x in "${arr[@]}"` | `for x in $arr { }`               |
-| `cmd > file`           | `cmd \| save file`                |
-| `cmd >> file`          | `cmd \| save --append file`       |
