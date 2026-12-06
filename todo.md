@@ -10,3 +10,7 @@
 - [x] Batch annotations per picker as Markdown with file and line references. Copy with Ctrl-Y or on exit.
 - [ ] Include code snippets in the Markdown and support stdout export.
 - [ ] Create pending GitHub PR reviews from inline annotations. Validate each note against the reviewed PR revision before sending it.
+
+# Rofi TODO
+
+- [ ] Investigate and fix logout not working from the Rofi menu.

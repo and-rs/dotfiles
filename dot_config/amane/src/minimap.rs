@@ -119,6 +119,7 @@ impl Minimap {
                         .width(tile.width)
                         .height(tile.height)
                         .fill(fill)
+                        .radius(theme.radius.small)
                         .translate(tile.x, tile.y),
                 ) as Box<dyn Widget>
             })

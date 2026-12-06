@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+
+if [[ -r /etc/os-release ]]; then
+    . /etc/os-release
+    if [[ ${ID:-} == nixos ]] && command -v wl-paste >/dev/null; then
+        wayland_library=$(ldd "$(command -v wl-paste)" 2>/dev/null | awk '$1 == "libwayland-client.so.0" && $2 == "=>" && $3 ~ /^\// { print $3; exit }')
+        if [[ -n $wayland_library ]]; then
+            export LD_LIBRARY_PATH="${wayland_library%/*}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        fi
+    fi
+fi
+
+exec "$HOME/.opencode/bin/opencode" "$@"

@@ -13,12 +13,14 @@ pub fn timer_bar(width: f32, deadline: Instant, duration: Duration, theme: &Them
         .width(Parent)
         .height(HEIGHT)
         .fill(theme.surface3)
+        .radius(theme.radius.small)
         .align_child(Start, Center)
         .child(
             Rectangle::new()
                 .width(width * fraction(remaining, duration))
                 .height(Parent)
-                .fill(theme.accent),
+                .fill(theme.accent)
+                .radius(theme.radius.small),
         )
 }
 

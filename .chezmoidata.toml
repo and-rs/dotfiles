@@ -9,7 +9,7 @@ mono_size = 10
 [radii]
 unit = 2
 # final multiplier
-multiplier = 0
+multiplier = 1
 # scale values
 tiny = 1
 small = 2

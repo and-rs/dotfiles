@@ -86,6 +86,7 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
                 .height(design::workspace::HEIGHT)
                 .fill(background)
                 .border(design::BORDER_WIDTH, border)
+                .radius(theme.radius.normal)
                 .padding(Padding {
                     left,
                     right,
