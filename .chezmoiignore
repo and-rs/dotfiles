@@ -10,6 +10,7 @@ utils
 wallpapers
 **/node_modules
 .config/amane/target
+.config/opencode/opencode.json
 
 {{ if ne (output "sh" "-c" `if gh auth token --hostname github.com --user pjbauti2_amadeus >/dev/null 2>&1; then printf available; else printf unavailable; fi`) "available" }}
 .gitconfig_work

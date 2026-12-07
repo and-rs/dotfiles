@@ -3,6 +3,9 @@
 # hide local git identity
 **/.gitconfig.local
 
+# Local OpenCode overrides
+/dot_config/opencode/opencode.json
+
 # hide nu history
 **/nushell/zoxide.nu
 history.sqlite3
