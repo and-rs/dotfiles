@@ -1,83 +1,32 @@
 # Dotfiles
 
+My Linux and macOS dotfiles for a keyboard-driven desktop, with Nushell, Yazi,
+OpenCode, and shared themes across Ghostty, Kitty, and Alacritty.
+
+- **Linux:** Niri, Amane, Rofi, Hypridle, and Hyprlock
+- **macOS:** AeroSpace
+
 <img width="2560" height="1600" alt="scarlet" src="https://github.com/user-attachments/assets/596a3662-165e-4da2-b39e-99d1e42586b9" />
-<img width="2560" height="1600" alt="image" src="https://github.com/user-attachments/assets/25f5b4ad-aa8c-4a95-9b67-d965fc502849" />
-<img width="2560" height="1600" alt="image" src="https://github.com/user-attachments/assets/bb92d0dd-922b-48fa-8cc1-88ff1ad8f3a6" />
 
-My super baller dotfiles for Linux and macOS, with a strong bias toward a tiled, keyboard-driven workflow, custom shell tooling, and consistent theming across terminals, editors, and desktop components.
+<details>
+<summary>More screenshots</summary>
 
-## What this repo configures
+<img width="2560" height="1600" alt="Desktop screenshot" src="https://github.com/user-attachments/assets/25f5b4ad-aa8c-4a95-9b67-d965fc502849" />
+<img width="2560" height="1600" alt="Desktop screenshot" src="https://github.com/user-attachments/assets/bb92d0dd-922b-48fa-8cc1-88ff1ad8f3a6" />
 
-- Shell: Nushell
-- Terminal emulators: Ghostty, Kitty, Alacritty
-- Window managers / compositors:
-  - Linux: Niri, Quickshell, Hypridle, Hyprlock, Rofi
-  - macOS: Aerospace
-- File management: Yazi
-- CLI tooling: direnv, zoxide, opencode, fastfetch, topiary
-- Themes and palettes: Neovim, Ghostty, Kitty, Alacritty, fastfetch, rofi, bat
-
-## Structure
-
-Chezmoi source tree (home-shaped):
-
-- `.chezmoiignore` - skip non-dotfile paths and OS-specific targets
-- `.chezmoitemplates/` - Linux vs Darwin kitty / ghostty / alacritty bodies
-- `dot_config/` - `~/.config`
-- `dot_local/` - `~/.local`
-- `utils/` - scripts and tooling, not deployed
-- `wallpapers/` - not deployed
+</details>
 
 ## Install
 
-```bash
-mkdir -p ~/.config/chezmoi
-
-# change this
-printf 'sourceDir = "%s/actual/dir/dotfiles"\n' "$HOME" > ~/.config/chezmoi/chezmoi.toml
-chezmoi apply
-```
-
-`just apply`, `just diff`, and `just status` wrap chezmoi.
-
-## Highlights
-
-### Linux desktop
-
-- Niri window manager configuration with workspace rules, keybindings, and layer rules
-- Quickshell bar, notifications, OSD, tray, battery, and recording widgets
-- Idle / lock handling through Hypridle and Hyprlock
-- Rofi launcher and power menu integration
-
-### Shell workflow
-
-- Nushell configuration with custom prompt, keybinds, history tooling, git helpers, and file utilities
-- OpenCode and shell LLM helpers
-- Zoxide, direnv, and completion setup
-
-### Terminal workflow
-
-- Shared terminal themes and font configs
-- Consistent palettes across Ghostty, Kitty, Alacritty, Neovim, and Fastfetch
-
-## Switching themes
-
-Themes are swappable palettes selected by the `theme` value in `.chezmoidata.toml`. Change it to any palette name, then apply the configuration:
-
-```toml
-theme = "tokyo-night"
-```
+From the repository root, with [chezmoi](https://www.chezmoi.io/) installed:
 
 ```bash
-just apply
+chezmoi --source "$PWD" diff
+chezmoi --source "$PWD" apply
 ```
 
-Each palette defines its colors in `.chezmoidata.toml`.
+Or use `just diff`, `just apply`, and `just status`. To switch themes, change
+`theme` in [`.chezmoidata.toml`](.chezmoidata.toml) and apply again.
 
-Diff backgrounds are generated automatically from each theme's `bg`, `red`, and `green` colors.
-
-## Notes
-
-- The repo is intentionally opinionated; it is optimized for a specific workflow, not for generic portability.
-- Several configs assume availability of external tools, review my [nix setup](https://github.com/and-rs/nixed)
-- Also check my [nvim setup](https://github.com/and-rs/nvim)
+Related: [Nix setup and dependencies](https://github.com/and-rs/nixed) ·
+[Neovim config](https://github.com/and-rs/nvim)

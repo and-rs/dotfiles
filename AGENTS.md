@@ -1,4 +1,5 @@
 - The repository `justfile` defines the OpenCode checks, including `opencode-check`.
+- Do not create additional README files unless the user explicitly asks for one.
 - `opencode-check` must pass before every commit that touches OpenCode; follow the configured Biome rules, do not weaken them to pass checks, and do not use ternaries.
 - The Rofi plugin binary (`dot_config/rofi/plugins/libtabmemory.so`) is committed. Rebuild and commit it alongside the C++ source changes that produce it.
 - Keep native plugins free of embedded build-machine paths and RPATH/RUNPATH entries, prune unused linked dependencies, and verify rebuilt binaries and plugin loading; keep the Rofi plugin free of a `libstdc++` dependency.
