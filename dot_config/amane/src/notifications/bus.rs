@@ -1,12 +1,13 @@
 use std::{
     collections::HashMap,
     sync::mpsc,
+    thread,
     time::{Duration, Instant},
 };
 
 use amane::Service;
 use zbus::{
-    blocking::{Connection, connection::Builder},
+    blocking::{Connection, connection::Builder, fdo::DBusProxy},
     fdo::{self, RequestNameFlags, RequestNameReply},
     message::Header,
     names::OwnedUniqueName,
@@ -15,7 +16,10 @@ use zbus::{
 };
 
 use super::{CloseReason, Event, Notice, Notifications, body::Body, images};
-use crate::design;
+use crate::{
+    design,
+    niri::{self, Niri},
+};
 
 pub(super) const NAME: &str = "org.freedesktop.Notifications";
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";
@@ -99,8 +103,15 @@ impl Server {
                     .then(|| (key.clone(), label.chars().take(LABEL_LIMIT).collect()))
             })
             .collect();
+        let desktop_entry = hints
+            .get("desktop-entry")
+            .and_then(|value| <&str>::try_from(value).ok())
+            .filter(|id| id.len() <= 255 && !id.contains(['/', ':']))
+            .map(|id| id.strip_suffix(".desktop").unwrap_or(id))
+            .filter(|id| !id.is_empty());
         let notice = Notice {
             owner,
+            desktop_entry: desktop_entry.map(str::to_owned),
             app: app_name.chars().take(LABEL_LIMIT).collect(),
             title: summary.chars().take(LABEL_LIMIT).collect(),
             body: Body::parse(body.chars().take(BODY_LIMIT).collect()),
@@ -110,7 +121,7 @@ impl Server {
             transient: hint_bool("transient"),
             critical,
             timeout,
-            image: images::capture(&hints, &app_icon),
+            image: images::capture(&hints, &app_icon, desktop_entry),
         };
         Ok(Notifications::write().submit(replaces_id, notice, Instant::now()))
     }
@@ -157,6 +168,24 @@ pub(super) fn claim(connection: &Connection) -> zbus::Result<bool> {
     }
 }
 
+fn focus_sender(connection: &Connection, notice: &Notice) {
+    let Ok(proxy) = DBusProxy::new(connection) else {
+        return;
+    };
+    let Ok(pid) = proxy.get_connection_unix_process_id(notice.owner.as_ref().into()) else {
+        return;
+    };
+    let Ok(pid) = i32::try_from(pid) else {
+        return;
+    };
+    let target = Niri::read().notification_window(pid, notice.desktop_entry.as_deref());
+    if let Some(id) = target
+        && let Err(error) = niri::focus_window(id)
+    {
+        eprintln!("failed to focus notification window {id}: {error}");
+    }
+}
+
 pub(super) fn run() -> zbus::Result<()> {
     let connection = Builder::session()?.serve_at(PATH, Server)?.build()?;
     let (sender, events) = mpsc::channel();
@@ -196,8 +225,16 @@ pub(super) fn run() -> zbus::Result<()> {
                 "NotificationClosed",
                 &(id, reason as u32),
             ),
-            Event::Action(id, key) => {
-                connection.emit_signal(None::<&str>, PATH, NAME, "ActionInvoked", &(id, key))
+            Event::Action { id, key, focus } => {
+                let result =
+                    connection.emit_signal(None::<&str>, PATH, NAME, "ActionInvoked", &(id, key));
+                if result.is_ok()
+                    && let Some(notice) = focus
+                {
+                    let connection = connection.clone();
+                    thread::spawn(move || focus_sender(&connection, &notice));
+                }
+                result
             }
             Event::Reply(owner, id, text) => connection.emit_signal(
                 Some(owner.as_str()),

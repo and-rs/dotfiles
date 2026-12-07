@@ -72,6 +72,28 @@ impl Niri {
         Some(window)
     }
 
+    pub fn notification_window(&self, pid: i32, app_id: Option<&str>) -> Option<u64> {
+        if !self.ready() {
+            return None;
+        }
+
+        let same_pid = |window: &Window| window.pid == Some(pid);
+        let same_app =
+            |window: &Window| app_id.is_some_and(|id| window.app_id.as_deref() == Some(id));
+        let windows = self.windows.windows.values();
+        let has_pid = windows.clone().any(same_pid);
+        let has_app = windows.clone().any(same_app);
+        if !has_pid && !has_app {
+            return None;
+        }
+
+        // When both identifiers match windows, they must agree on the target.
+        let mut matches = windows
+            .filter(|window| (!has_pid || same_pid(window)) && (!has_app || same_app(window)));
+        let window = matches.next()?;
+        (!window.is_focused && matches.next().is_none()).then_some(window.id)
+    }
+
     fn apply(&mut self, event: Event) {
         match &event {
             Event::WorkspacesChanged { .. } => self.received_workspaces = true,
@@ -177,6 +199,10 @@ pub fn focus_workspace(id: u64) {
     });
 }
 
+pub fn focus_window(id: u64) -> io::Result<()> {
+    request(&mut connect()?, Request::Action(Action::FocusWindow { id }))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -227,6 +253,38 @@ pub(crate) mod tests {
         let ids: Vec<_> = state.workspaces_on("A").iter().map(|ws| ws.id).collect();
         assert_eq!(ids, [30, 10]);
         assert_eq!(state.windows_on(30).count(), 1);
+    }
+
+    #[test]
+    fn notification_focus_requires_one_window_and_combines_exact_matches() {
+        let mut state = initial();
+        let app = |id, workspace, pid, app_id: &str| {
+            let mut window = window(id, workspace, 1, 1);
+            window.pid = Some(pid);
+            window.app_id = Some(app_id.into());
+            window
+        };
+        state.apply(Event::WindowsChanged {
+            windows: vec![
+                app(1, 10, 100, "browser"),
+                app(2, 20, 100, "browser.webapp"),
+                app(3, 30, 200, "browser"),
+                app(4, 30, 300, "editor"),
+            ],
+        });
+        assert_eq!(
+            state.notification_window(100, Some("browser.webapp")),
+            Some(2)
+        );
+        assert_eq!(state.notification_window(100, Some("browser")), Some(1));
+        assert_eq!(state.notification_window(300, None), Some(4));
+        assert_eq!(state.notification_window(999, Some("editor")), Some(4));
+        assert_eq!(state.notification_window(100, None), None);
+        assert_eq!(state.notification_window(100, Some("editor")), None);
+        assert_eq!(state.notification_window(999, Some("browser")), None);
+        assert_eq!(state.notification_window(999, None), None);
+        state.apply(Event::WindowFocusChanged { id: Some(4) });
+        assert_eq!(state.notification_window(300, Some("editor")), None);
     }
 
     #[test]

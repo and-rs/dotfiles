@@ -130,6 +130,7 @@ static JOBS: LazyLock<Option<mpsc::SyncSender<Job>>> = LazyLock::new(|| {
 pub(super) fn capture(
     hints: &HashMap<String, OwnedValue>,
     app_icon: &str,
+    desktop_entry: Option<&str>,
 ) -> Arc<OnceLock<Preview>> {
     let target = Arc::new(OnceLock::new());
     let raw = |name: &str| raw_thumbnail(hints.get(name)?).map(Source::Raster);
@@ -142,7 +143,7 @@ pub(super) fn capture(
         .and_then(Source::open);
     let app = Source::open(app_icon);
     let legacy = raw("icon_data");
-    let desktop_icon = named_hint("desktop-entry").and_then(Source::named);
+    let desktop_icon = desktop_entry.map(|id| Source::Theme(id.into()));
     let sources: Vec<_> = [modern, from_path, app, legacy, desktop_icon]
         .into_iter()
         .flatten()

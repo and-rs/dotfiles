@@ -22,6 +22,7 @@ const HISTORY_LIMIT: usize = 100;
 
 struct Notice {
     owner: OwnedUniqueName,
+    desktop_entry: Option<String>,
     app: String,
     title: String,
     body: body::Body,
@@ -52,7 +53,11 @@ struct Popup {
 enum Event {
     Schedule,
     Closed(u32, CloseReason),
-    Action(u32, String),
+    Action {
+        id: u32,
+        key: String,
+        focus: Option<Arc<Notice>>,
+    },
     Reply(OwnedUniqueName, u32, String),
 }
 
@@ -227,7 +232,7 @@ impl Notifications {
         self.send(Event::Schedule);
     }
 
-    fn invoke(&mut self, id: u32, key: &str, now: Instant) {
+    fn invoke(&mut self, id: u32, key: &str, focus_window: bool, now: Instant) {
         let Some(entry) = self.entry(id).filter(|entry| {
             entry.live
                 && entry.undo_until.is_none()
@@ -236,7 +241,13 @@ impl Notifications {
             return;
         };
         let resident = entry.notice.resident;
-        self.send(Event::Action(id, key.into()));
+        let focus = (focus_window && self.popup.is_some_and(|popup| popup.id == id))
+            .then(|| entry.notice.clone());
+        self.send(Event::Action {
+            id,
+            key: key.into(),
+            focus,
+        });
         if resident {
             self.hide_popup(id, now);
         } else {

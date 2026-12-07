@@ -10,6 +10,7 @@ use super::*;
 pub(super) fn notice(title: &str, timeout: Option<Duration>) -> Notice {
     Notice {
         owner: OwnedUniqueName::try_from(":1.22").unwrap(),
+        desktop_entry: None,
         app: "Test".into(),
         title: title.into(),
         body: body::Body::parse(String::new()),
@@ -63,14 +64,39 @@ fn hiding_popup_advances_queue_and_keeps_history_actions_live() {
     assert!(
         !events
             .try_iter()
-            .any(|event| matches!(event, Event::Closed(..) | Event::Action(..)))
+            .any(|event| matches!(event, Event::Closed(..) | Event::Action { .. }))
     );
-    state.invoke(first, "default", later);
+    state.invoke(first, "default", false, later);
     assert!(
         events
             .try_iter()
-            .any(|event| matches!(event, Event::Action(id, _) if id == first))
+            .any(|event| matches!(event, Event::Action { id, focus: None, .. } if id == first))
     );
+}
+
+#[test]
+fn current_popup_activation_carries_the_sender_for_focus() {
+    let (sender, events) = mpsc::channel();
+    let mut state = Notifications {
+        events: Some(sender),
+        ..Notifications::default()
+    };
+    let now = Instant::now();
+    let mut notification = notice("Open app", None);
+    notification.desktop_entry = Some("example.App".into());
+    notification
+        .actions
+        .push(("default".into(), "Activate".into()));
+    let id = state.submit(0, notification, now);
+
+    state.invoke(id, "default", true, now);
+
+    assert!(events.try_iter().any(|event| matches!(
+        event,
+        Event::Action { id: action_id, key, focus: Some(notice) }
+            if action_id == id && key == "default" && notice.owner.as_str() == ":1.22"
+                && notice.desktop_entry.as_deref() == Some("example.App")
+    )));
 }
 
 #[test]
@@ -251,7 +277,24 @@ fn fake_notification_session_expires_and_routes_actions_and_replies() {
             "clearing history releases the thumbnail"
         );
     }
-    let id = notify(&proxy, 0, 0);
+    let id = notify_with_hints(
+        &proxy,
+        0,
+        0,
+        HashMap::from([(
+            "desktop-entry",
+            OwnedValue::try_from(Value::from("example.App.desktop")).unwrap(),
+        )]),
+    );
+    assert_eq!(
+        Notifications::read()
+            .entry(id)
+            .unwrap()
+            .notice
+            .desktop_entry
+            .as_deref(),
+        Some("example.App"),
+    );
     assert_eq!(notify(&proxy, id, 0), id);
     let other_id = notify(&rival, id, 0);
     assert_ne!(other_id, id);
@@ -278,7 +321,7 @@ fn fake_notification_session_expires_and_routes_actions_and_replies() {
         (id, "accepted".into())
     );
     let mut actions = rival.receive_signal("ActionInvoked").unwrap();
-    Notifications::write().invoke(other_id, "open", Instant::now());
+    Notifications::write().invoke(other_id, "open", false, Instant::now());
     assert_eq!(
         actions
             .next()

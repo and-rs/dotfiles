@@ -26,6 +26,11 @@ else
         -u __EGL_VENDOR_LIBRARY_FILENAMES "PATH=${cargo%/*}:/usr/bin:$PATH")
 fi
 
+if ! "${run[@]}" bash -c 'command -v ld.mold >/dev/null'; then
+    echo 'Install mold to build Amane (on Ubuntu: sudo apt install mold).' >&2
+    exit 1
+fi
+
 registration="${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR must be set}/amane_dev"
 exec 9>"$registration.lock"
 if ! flock --nonblock 9; then
@@ -39,6 +44,9 @@ trap 'kill "$watcher" 2>/dev/null || true; wait "$watcher" || true; exit 143' TE
 
 # Use optimized rendering in the watcher so UI testing reflects normal frame times.
 "${run[@]}" "$watchexec" --restart --watch src --watch Cargo.toml --watch Cargo.lock \
-    -- cargo run --release --locked --target-dir target &
+    --shell=none -- bash -c '
+        cargo rustc --release --locked --target-dir target -- -C link-arg=-fuse-ld=mold &&
+            exec target/release/amane_shell
+    ' &
 watcher=$!
 wait "$watcher"

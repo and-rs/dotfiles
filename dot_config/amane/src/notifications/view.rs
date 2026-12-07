@@ -177,20 +177,69 @@ fn card(
                 .weight(typography::HEADLINE_WEIGHT),
         ),
     };
+
+    let mut open_button = None;
+    let mut buttons = Vec::new();
+    if entry.live {
+        for (index, (key, label)) in notice.actions.iter().enumerate() {
+            let button_key = format!("notification:{surface}:{id}:action:{index}");
+            let focus_window = popup && key == "default";
+            let action_key = key.clone();
+            let invoke = move || {
+                Notifications::write().invoke(id, &action_key, focus_window, Instant::now());
+            };
+            if focus_window {
+                open_button = Some(
+                    UiButton::icon_only(button_key, '\u{e5de}', theme)
+                        .on_click(move |button| {
+                            if button == Button::Left {
+                                invoke();
+                            }
+                        })
+                        .build(),
+                );
+                continue;
+            }
+            let label = if key == "default" && label.trim().is_empty() {
+                "Open"
+            } else {
+                label.as_str()
+            };
+            buttons.push(action(button_key, label, Variant::Secondary, theme, invoke));
+        }
+    }
+
+    let app_name = text(&notice.app, theme)
+        .color(theme.surface4)
+        .elide()
+        .max_lines(1);
+    let app_header: Box<dyn Widget> = if let Some(button) = open_button {
+        let name = Rectangle::new()
+            .width(Parent)
+            .height(height(&app_name))
+            .child(app_name);
+        Box::new(
+            Row::new(children![name, button])
+                .width(Parent)
+                .align(Center)
+                .gap(spacing::EXTRA_SMALL),
+        )
+    } else {
+        Box::new(app_name)
+    };
     let title = text(&notice.title, theme)
         .weight(typography::HEADLINE_WEIGHT)
         .wrap()
         .elide()
         .max_lines(2);
-    let mut labels = children![
-        text(&notice.app, theme)
-            .color(theme.surface4)
-            .elide()
-            .max_lines(1),
-        Rectangle::new()
-            .width(Parent)
-            .height(title.height_in(text_width))
-            .child(title),
+    let mut labels = vec![
+        app_header,
+        Box::new(
+            Rectangle::new()
+                .width(Parent)
+                .height(title.height_in(text_width))
+                .child(title),
+        ),
     ];
     if let Some(body) = notice
         .body
@@ -209,24 +258,6 @@ fn card(
     .gap(spacing::SMALL);
     let mut content = children![info];
 
-    let mut buttons = Vec::new();
-    if entry.live {
-        for (index, (key, label)) in notice.actions.iter().enumerate() {
-            let label = if key == "default" && label.trim().is_empty() {
-                "Open"
-            } else {
-                label.as_str()
-            };
-            let key = key.clone();
-            buttons.push(action(
-                format!("notification:{surface}:{id}:action:{index}"),
-                label,
-                Variant::Secondary,
-                theme,
-                move || Notifications::write().invoke(id, &key, Instant::now()),
-            ));
-        }
-    }
     if !popup {
         if entry.live && notice.reply.is_some() {
             buttons.push(action(
@@ -313,11 +344,11 @@ fn popup_window(width: f32, height: f32) -> LayerWindow {
         .anchor_vertical(Vertical::Top)
         .anchor_horizontal(Horizontal::Right)
         .margin(Margin {
-            top: layout::TOP as i32,
-            right: layout::EDGE as i32,
+            top: spacing::EXTRA_SMALL as i32,
+            right: spacing::EXTRA_SMALL as i32,
             ..Margin::default()
         })
-        .space(Zone::Ignore)
+        .space(Zone::Respect)
         .layer(Layer::Top)
         .namespace("amane_notification")
 }
@@ -679,6 +710,37 @@ mod tests {
                 assert_eq!(Widget::width(&row), Size::Fixed(width));
             }
         }
+    }
+
+    #[test]
+    fn popup_default_action_does_not_add_an_action_row() {
+        let theme = theme();
+        let popup_height = |actions: &[(&str, &str)]| {
+            let mut state = Notifications::default();
+            let mut notice = super::super::tests::notice("Message", None);
+            notice.actions = actions
+                .iter()
+                .map(|&(key, label)| (key.into(), label.into()))
+                .collect();
+            let id = state.submit(0, notice, Instant::now());
+            height(&card(
+                state.entry(id).unwrap(),
+                &theme,
+                300.0,
+                true,
+                None,
+                false,
+                false,
+            ))
+        };
+        assert_eq!(
+            popup_height(&[
+                ("archive", "Archive"),
+                ("default", "Activate"),
+                ("snooze", "Snooze"),
+            ]),
+            popup_height(&[("archive", "Archive"), ("snooze", "Snooze")]),
+        );
     }
 
     #[test]
