@@ -31,7 +31,7 @@ normal = { family = "Monaspace Xenon"}
 [window]
 title = "Terminalino"
 dynamic_padding = true
-#opacity = 0.9
+opacity = 0.86
 
 [window.padding]
 x = 0
