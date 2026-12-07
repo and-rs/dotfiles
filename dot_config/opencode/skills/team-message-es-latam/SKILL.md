@@ -5,15 +5,12 @@ description: Draft or polish short internal engineering messages in informal Lat
 
 Write in natural Latin American Spanish for teammates. Be friendly, informal, and direct. Use `ustedes` forms when addressing a group: «¿Me ayudan con el review?» or «Necesito review en este PR». Avoid Spain-specific forms such as «vosotros» and «¿Podéis?», and avoid region-specific slang unless the user uses it.
 
-- Keep the English terms the team uses, such as `team`, `review`, `PR`, `TR`, `4-eye check`, `fix`, `private endpoint`, `SSO`, and `network policy`. Use them naturally in Spanish sentences.
-- Start with a brief greeting. Put each action and its link on its own line. Give the technical reason in one sentence if the user provided it, and close with a short thank-you.
-- Preserve IDs, links, facts, and the user's level of formality. Don't invent context, urgency, or deadlines. Return only the paste-ready message.
+- Mix in English naturally. Keep team terms like `review`, `test`, `4-eye check`, `private endpoint`, and `network policy`. Casual wording like `please`, `Thanks`, and `trackeado` is welcome when it fits the user's voice.
+- Start with a brief greeting. For one ask, put it on the same line as the greeting. For multiple asks, put each on its own line with its link. Close with a short thank-you, which can be part of the last paragraph.
+- Keep the reason for the ask in one short paragraph. If the user says both what the change validates and why it needs to be tracked, keep both. Preserve IDs, links, facts, and the user's level of formality. Don't add environment details, urgency, or deadlines unless the user wants them included. Return only the paste-ready message.
 
 ## Example
 
-Hola, team. Espero que se encuentren muy bien.
+Hola, team. Me ayudan con el review y la aprobación del PR #<número> de platform-app-configs (<link del PR>) please
 
-Necesito review en el PR #<número> (<link del PR>)
-Y el 4-eye check del TR <número> (<link del TR>)
-
-El fix evita que aprobar un private endpoint de Snowflake cambie el SSO o la network policy por defecto. Muchas gracias de antemano.
+Es solo configuración de test para validar que la aprobación de un private endpoint de Snowflake no cambie el SSO ni la network policy por defecto y tenerlo trackeado en la IaC. Thanks
