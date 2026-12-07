@@ -82,6 +82,7 @@ pub mod button {
     };
     pub const HOVER_TINT: f32 = 0.06;
     pub const PRESSED_TINT: f32 = 0.12;
+    pub const SELECTED_ALPHA: u8 = 40;
 }
 
 pub mod scroll {

@@ -1,8 +1,7 @@
-use amane::{
-    Button, Center, Cursor, Fill, Gradient, Padding, Rectangle, Row, Size, Text, Widget, children,
-};
+use amane::{Button, Center, Padding, Rectangle, Row, Text, Widget, children};
 
 use crate::{
+    components::{Button as UiButton, Variant},
     design,
     minimap::Minimap,
     niri::{self, Niri},
@@ -41,17 +40,6 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
         } else {
             theme.surface2
         };
-        let background = if workspace.is_active {
-            Fill::Gradient(Gradient::linear(
-                0.0,
-                [
-                    (0.0, faded(theme.accent, 40)),
-                    (1.0, faded(theme.accent, 0)),
-                ],
-            ))
-        } else {
-            Fill::Color(faded(theme.accent, 0))
-        };
         let mut content = children![
             Rectangle::new()
                 .width(design::workspace::CONTENT_HEIGHT)
@@ -68,39 +56,29 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
             content.push(Box::new(map.view(theme, 16.0)));
         }
         let content = Row::new(content).gap(SPACING).align(Center);
-        let (width, left, right) = if workspace.is_active {
-            let left = design::workspace::INSET;
-            let right = design::workspace::RIGHT_INSET;
-            let width = match Widget::width(&content) {
-                Size::Fixed(width) => Size::Fixed(width + left + right),
-                Size::Parent => Size::Parent,
-            };
-            (width, left, right)
-        } else {
-            (Size::Fixed(design::workspace::HEIGHT), 0.0, 0.0)
-        };
         let id = workspace.id;
+        let button = UiButton::new(format!("workspace:{output}:{id}"), "", theme)
+            .variant(Variant::Ghost)
+            .selected(workspace.is_active)
+            .height(design::workspace::HEIGHT)
+            .content(content)
+            .on_click(move |button| {
+                if button == Button::Left {
+                    niri::focus_workspace(id);
+                }
+            });
+        let button = if workspace.is_active {
+            button.padding(Padding {
+                left: design::workspace::INSET,
+                right: design::workspace::RIGHT_INSET,
+                top: 0.0,
+                bottom: 0.0,
+            })
+        } else {
+            button.width(design::workspace::HEIGHT).padding(0.0)
+        };
         buttons.push(Box::new(
-            Rectangle::new()
-                .width(width)
-                .height(design::workspace::HEIGHT)
-                .fill(background)
-                .border(design::BORDER_WIDTH, border)
-                .radius(theme.radius.normal)
-                .padding(Padding {
-                    left,
-                    right,
-                    top: 0.0,
-                    bottom: 0.0,
-                })
-                .align_child(Center, Center)
-                .cursor(Cursor::Pointer)
-                .on_click(move |button| {
-                    if button == Button::Left {
-                        niri::focus_workspace(id);
-                    }
-                })
-                .child(content),
+            button.build().border(design::BORDER_WIDTH, border),
         ));
     }
     Row::new(buttons).gap(SPACING).align(Center)

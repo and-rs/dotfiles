@@ -7,11 +7,14 @@ use std::{
 };
 
 use amane::{
-    Button as MouseButton, Center, Color, Cursor, Padding, Parent, Rectangle, Row, Size, Text,
-    Widget,
+    Button as MouseButton, Center, Color, Cursor, Fill, Gradient, Padding, Parent, Rectangle, Row,
+    Size, Text, Widget,
 };
 
-use crate::{design, theme::Theme};
+use crate::{
+    design,
+    theme::{Theme, faded},
+};
 
 #[derive(Clone, Copy, Default)]
 pub enum Variant {
@@ -155,7 +158,7 @@ impl<'a> Button<'a> {
         self
     }
 
-    pub fn padding(mut self, padding: f32) -> Self {
+    pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
         self.padding = padding.into();
         self
     }
@@ -255,34 +258,41 @@ impl<'a> Button<'a> {
         surface
     }
 
-    fn colors(&self, interaction: Interaction) -> (Color, Color, Color) {
+    fn colors(&self, interaction: Interaction) -> (Fill, Color, Color) {
         let theme = self.theme;
-        let (mut fill, mut foreground) = match self.variant {
+        let amount = if self.disabled {
+            0.0
+        } else if interaction.pressed {
+            design::button::PRESSED_TINT
+        } else if interaction.hovered {
+            design::button::HOVER_TINT
+        } else {
+            0.0
+        };
+        if self.selected {
+            let alpha = design::button::SELECTED_ALPHA + (255.0 * amount).round() as u8;
+            let fill = Gradient::linear(
+                0.0,
+                [
+                    (0.0, faded(theme.accent, alpha)),
+                    (1.0, faded(theme.accent, 0)),
+                ],
+            );
+            return (fill.into(), theme.accent, theme.accent);
+        }
+        let (fill, foreground) = match self.variant {
+            _ if self.disabled => (theme.surface2, theme.surface4),
             Variant::Default => (theme.accent, theme.bg),
             Variant::Secondary => (theme.surface2, theme.fg),
             Variant::Ghost => (Color::TRANSPARENT, theme.fg),
             Variant::Destructive => (theme.surface2, theme.destructive),
         };
-        if self.selected {
-            fill = theme.surface1;
-            foreground = theme.accent;
-        } else if self.disabled {
-            fill = theme.surface2;
-            foreground = theme.surface4;
-        }
-        if !self.disabled {
-            if interaction.pressed {
-                fill = tint(fill, foreground, design::button::PRESSED_TINT);
-            } else if interaction.hovered {
-                fill = tint(fill, foreground, design::button::HOVER_TINT);
-            }
-        }
-        let border = if self.selected {
-            theme.accent
+        let fill = if amount > 0.0 {
+            tint(fill, foreground, amount)
         } else {
-            Color::TRANSPARENT
+            fill
         };
-        (fill, foreground, border)
+        (fill.into(), foreground, Color::TRANSPARENT)
     }
 }
 
@@ -335,43 +345,67 @@ mod tests {
             (Variant::Destructive, theme.surface2, theme.destructive),
         ] {
             let button = Button::new("colors", "Button", &theme).variant(variant);
-            assert_eq!(
-                button.colors(Interaction::default()),
-                (fill, foreground, Color::TRANSPARENT)
-            );
-            assert_eq!(
-                button.colors(Interaction {
-                    hovered: true,
-                    pressed: false
-                }),
+            for (interaction, expected_fill) in [
+                (Interaction::default(), fill),
                 (
+                    Interaction {
+                        hovered: true,
+                        pressed: false,
+                    },
                     tint(fill, foreground, design::button::HOVER_TINT),
-                    foreground,
-                    Color::TRANSPARENT
-                )
-            );
-            assert_eq!(
-                button.colors(Interaction {
-                    hovered: true,
-                    pressed: true
-                }),
+                ),
                 (
+                    Interaction {
+                        hovered: true,
+                        pressed: true,
+                    },
                     tint(fill, foreground, design::button::PRESSED_TINT),
-                    foreground,
-                    Color::TRANSPARENT
-                )
-            );
-            let selected = (theme.surface1, theme.accent, theme.accent);
-            let button = button.selected(true);
-            assert_eq!(button.colors(Interaction::default()), selected);
-            assert_eq!(
-                button.disabled(true).colors(Interaction {
-                    hovered: true,
-                    pressed: true
-                }),
-                selected
-            );
+                ),
+            ] {
+                let (actual_fill, actual_foreground, border) = button.colors(interaction);
+                assert!(matches!(actual_fill, Fill::Color(color) if color == expected_fill));
+                assert_eq!(
+                    (actual_foreground, border),
+                    (foreground, Color::TRANSPARENT)
+                );
+            }
         }
+    }
+
+    #[test]
+    fn selected_gradient_stays_visible_when_disabled() {
+        let theme = theme();
+        let button = Button::new("selected", "Button", &theme).selected(true);
+        let accent_stop = |button: &Button<'_>, interaction| {
+            let (fill, foreground, border) = button.colors(interaction);
+            let Fill::Gradient(Gradient::Linear { angle, stops }) = fill else {
+                panic!("expected selected gradient");
+            };
+            assert_eq!(angle, 0.0);
+            let [(start, accent), end] = stops.as_slice() else {
+                panic!("expected two gradient stops");
+            };
+            assert_eq!(*start, 0.0);
+            assert_eq!(*end, (1.0, faded(theme.accent, 0)));
+            assert_eq!((foreground, border), (theme.accent, theme.accent));
+            *accent
+        };
+        let idle = accent_stop(&button, Interaction::default());
+        assert_eq!(idle, faded(theme.accent, design::button::SELECTED_ALPHA));
+        let hovered = accent_stop(
+            &button,
+            Interaction {
+                hovered: true,
+                pressed: false,
+            },
+        );
+        let pressed = Interaction {
+            hovered: true,
+            pressed: true,
+        };
+        assert!(hovered.alpha() > idle.alpha());
+        assert!(accent_stop(&button, pressed).alpha() > hovered.alpha());
+        assert_eq!(accent_stop(&button.disabled(true), pressed), idle);
     }
 
     #[test]

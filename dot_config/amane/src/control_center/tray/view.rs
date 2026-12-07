@@ -155,6 +155,7 @@ fn menu_row(entry: &Entry, menu: &Menu, theme: &Theme, width: f32) -> Rectangle 
     let entry_id = entry.id;
     let mut button = UiButton::new(format!("tray_menu:{:?}:{}", id, entry_id), label, theme)
         .variant(Variant::Secondary)
+        .selected(!entry.toggle.is_empty() && entry.toggle_state == 1)
         .width(width)
         .height(layout::ROW_HEIGHT)
         .padding(padding::NORMAL)

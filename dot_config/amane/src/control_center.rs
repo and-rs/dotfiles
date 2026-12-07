@@ -8,12 +8,11 @@ mod wifi;
 use std::cell::RefCell;
 
 use amane::{
-    Button, Center, Column, Cursor, End, Full, Key, Keyboard, Layer, LayerWindow, Monitor, Padding,
-    Parent, Rectangle, Row, Service, Size, Start, Widget, Zone,
+    Button, Center, Column, End, Full, Key, Keyboard, Layer, LayerWindow, Monitor, Padding, Parent,
+    Rectangle, Row, Service, Size, Start, Widget, Zone,
 };
 
 use crate::{
-    bar_buttons,
     components::{Button as UiButton, Variant, reveal::Reveals},
     design::{self, control_center as layout, padding, spacing},
     theme::{Theme, ThemeState},
@@ -114,9 +113,17 @@ pub fn button(monitor: &str, theme: &Theme) -> Rectangle {
         .collect();
     let icons = Row::new(icons).align(Center).gap(spacing::SMALL);
     let border = if active { theme.accent } else { theme.surface2 };
-    bar_buttons::frame(icons, theme)
-        .border(design::BORDER_WIDTH, border)
-        .cursor(Cursor::Pointer)
+    UiButton::new(format!("control_center:{monitor}"), "", theme)
+        .variant(Variant::Ghost)
+        .selected(active)
+        .height(design::size::BUTTON)
+        .padding(Padding {
+            left: padding::NORMAL,
+            right: padding::NORMAL,
+            top: 0.0,
+            bottom: 0.0,
+        })
+        .content(icons)
         .on_click(move |button| {
             if button != Button::Left {
                 return;
@@ -129,6 +136,8 @@ pub fn button(monitor: &str, theme: &Theme) -> Rectangle {
                 state.open(&monitor, section);
             }
         })
+        .build()
+        .border(design::BORDER_WIDTH, border)
 }
 
 pub fn view(monitor: &Monitor) -> LayerWindow {

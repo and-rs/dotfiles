@@ -1,6 +1,6 @@
 use std::{env, path::PathBuf, process::Command, thread};
 
-use amane::{Button, Center, Padding, Rectangle, Row, Service, Size, Widget, children};
+use amane::{Button, Center, Row, Service, children};
 
 use crate::{
     caffeine::{self, Caffeine},
@@ -8,24 +8,6 @@ use crate::{
     design, notifications,
     theme::Theme,
 };
-
-pub fn frame(content: impl Widget + 'static, theme: &Theme) -> Rectangle {
-    let Size::Fixed(content_width) = content.width() else {
-        unreachable!("bar button content must have a measured width");
-    };
-    Rectangle::new()
-        .width(content_width + design::padding::NORMAL * 2.0)
-        .height(design::size::BUTTON)
-        .padding(Padding {
-            left: design::padding::NORMAL,
-            right: design::padding::NORMAL,
-            top: 0.0,
-            bottom: 0.0,
-        })
-        .align_child(Center, Center)
-        .radius(theme.radius.normal)
-        .child(content)
-}
 
 pub fn view(monitor: &str, theme: &Theme) -> Row {
     let active = Caffeine::read().active;
