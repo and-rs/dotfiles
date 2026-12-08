@@ -1,5 +1,12 @@
-alias &dark_mode_gnome = dconf write /org/gnome/desktop/interface/color-scheme '"prefer-dark"'
-alias &light_mode_gnome = dconf write /org/gnome/desktop/interface/color-scheme '"prefer-light"'
+def &dark_mode_gnome [] {
+  dconf write /org/gnome/desktop/interface/gtk-theme "'MacTahoe-Dark-solid'"
+  dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
+}
+
+def &light_mode_gnome [] {
+  dconf write /org/gnome/desktop/interface/gtk-theme "'MacTahoe-Light-solid'"
+  dconf write /org/gnome/desktop/interface/color-scheme "'prefer-light'"
+}
 alias &loc = tokei -r code -C
 
 # VERY IMPORTANT
