@@ -1,7 +1,17 @@
-use std::{env, fs, path::Path};
+use std::{env, fs, path::Path, time::Duration};
 
 use amane::{Color, Service};
 use serde::{Deserialize, Deserializer, de::Error};
+
+use crate::design;
+
+const fn default_transition_duration_ms() -> u64 {
+    design::transition::DEFAULT_DURATION_MS
+}
+
+const fn default_transition_opacity() -> f32 {
+    0.3
+}
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +36,24 @@ pub struct Theme {
     pub surface4: Color,
     pub font: String,
     pub radius: Radius,
+    #[serde(default)]
+    pub transition_effect: TransitionEffect,
+    #[serde(default = "default_transition_duration_ms")]
+    transition_duration_ms: u64,
+    #[serde(default = "default_transition_opacity")]
+    pub transition_opacity: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[repr(u8)]
+pub enum TransitionEffect {
+    WhiteNoise = 0,
+    InterleavedGradient = 1,
+    Bayer = 2,
+    SoftValue = 3,
+    #[default]
+    Underwater = 4,
 }
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -42,6 +70,16 @@ pub fn faded(color: Color, alpha: u8) -> Color {
 }
 
 impl Theme {
+    pub fn transition_duration(&self) -> Duration {
+        let base = Duration::from_millis(self.transition_duration_ms);
+        match self.transition_effect {
+            TransitionEffect::Underwater => {
+                base * design::transition::UNDERWATER_DURATION_MULTIPLIER
+            }
+            _ => base,
+        }
+    }
+
     fn parse(json: &str) -> Result<Self, String> {
         let theme: Self = serde_json::from_str(json).map_err(|error| error.to_string())?;
         if theme.font.trim().is_empty() {
@@ -52,6 +90,9 @@ impl Theme {
             .any(|radius| !radius.is_finite() || *radius < 0.0)
         {
             return Err("radii must be finite and nonnegative".into());
+        }
+        if !(0.0..=1.0).contains(&theme.transition_opacity) {
+            return Err("transition_opacity must be between 0.0 and 1.0".into());
         }
         Ok(theme)
     }
@@ -142,6 +183,9 @@ pub(crate) fn test_theme() -> Theme {
         surface3: Color::rgb(90, 90, 90),
         surface4: Color::rgb(180, 180, 180),
         font: "sans-serif".into(),
+        transition_effect: TransitionEffect::default(),
+        transition_duration_ms: default_transition_duration_ms(),
+        transition_opacity: default_transition_opacity(),
         radius: Radius {
             small: 2.0,
             normal: 6.0,
@@ -185,6 +229,62 @@ mod tests {
     }
 
     #[test]
+    fn transition_effect_defaults_to_underwater_and_accepts_only_supported_names() {
+        assert_eq!(
+            Theme::parse(VALID).unwrap().transition_effect,
+            TransitionEffect::Underwater
+        );
+        let with_effect = |effect| format!("{{\"transition_effect\":\"{effect}\",{}", &VALID[1..]);
+        for (name, effect) in [
+            ("underwater", TransitionEffect::Underwater),
+            ("white_noise", TransitionEffect::WhiteNoise),
+            (
+                "interleaved_gradient",
+                TransitionEffect::InterleavedGradient,
+            ),
+            ("bayer", TransitionEffect::Bayer),
+            ("soft_value", TransitionEffect::SoftValue),
+        ] {
+            assert_eq!(
+                Theme::parse(&with_effect(name)).unwrap().transition_effect,
+                effect
+            );
+        }
+        assert!(Theme::parse(&with_effect("blue_noise")).is_err());
+        assert!(Theme::parse(&with_effect("worley")).is_err());
+    }
+
+    #[test]
+    fn transition_settings_default_and_accept_zero() {
+        let theme = Theme::parse(VALID).unwrap();
+        assert_eq!(theme.transition_duration(), Duration::from_millis(450));
+        assert_eq!(theme.transition_opacity, 0.3);
+
+        let zero = format!(
+            "{{\"transition_duration_ms\":0,\"transition_opacity\":0.0,{}",
+            &VALID[1..]
+        );
+        let theme = Theme::parse(&zero).unwrap();
+        assert_eq!(theme.transition_duration(), Duration::ZERO);
+        assert_eq!(theme.transition_opacity, 0.0);
+    }
+
+    #[test]
+    fn underwater_triples_the_configured_base_duration() {
+        for (effect, expected_ms) in [("underwater", 600), ("soft_value", 200)] {
+            let json = format!(
+                "{{\"transition_effect\":\"{effect}\",\"transition_duration_ms\":200,{}",
+                &VALID[1..]
+            );
+            let theme = Theme::parse(&json).unwrap();
+            assert_eq!(
+                theme.transition_duration(),
+                Duration::from_millis(expected_ms)
+            );
+        }
+    }
+
+    #[test]
     fn rejects_invalid_edits() {
         for json in [
             VALID.replace("#101820", "oops"),
@@ -196,6 +296,10 @@ mod tests {
             VALID.replace("\"normal\":0", "\"normal\":-1"),
             VALID.replace("\"small\":0", "\"small\":-1"),
             VALID.replace("\"large\":0", "\"large\":1e100"),
+            format!("{{\"transition_duration_ms\":-1,{}", &VALID[1..]),
+            format!("{{\"transition_duration_ms\":0.5,{}", &VALID[1..]),
+            format!("{{\"transition_opacity\":-0.1,{}", &VALID[1..]),
+            format!("{{\"transition_opacity\":1.1,{}", &VALID[1..]),
             VALID[..VALID.len() - 1].to_string(),
         ] {
             assert!(Theme::parse(&json).is_err(), "accepted {json}");

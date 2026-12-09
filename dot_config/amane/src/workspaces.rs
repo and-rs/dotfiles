@@ -33,12 +33,10 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
         } else {
             faded(theme.fg, 100)
         };
-        let border = if workspace.is_focused || workspace.is_urgent {
-            theme.accent
-        } else if workspace.is_active {
-            faded(theme.accent, 150)
+        let (idle_border, active_border) = if workspace.is_focused || workspace.is_urgent {
+            (theme.accent, theme.accent)
         } else {
-            theme.surface2
+            (theme.surface2, faded(theme.accent, 150))
         };
         let mut content = children![
             Rectangle::new()
@@ -60,6 +58,7 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
         let button = UiButton::new(format!("workspace:{output}:{id}"), "", theme)
             .variant(Variant::Ghost)
             .selected(workspace.is_active)
+            .border_colors(idle_border, active_border)
             .height(design::workspace::HEIGHT)
             .content(content)
             .on_click(move |button| {
@@ -77,9 +76,7 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
         } else {
             button.width(design::workspace::HEIGHT).padding(0.0)
         };
-        buttons.push(Box::new(
-            button.build().border(design::BORDER_WIDTH, border),
-        ));
+        buttons.push(Box::new(button.build()));
     }
     Row::new(buttons).gap(SPACING).align(Center)
 }

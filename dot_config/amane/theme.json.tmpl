@@ -10,6 +10,9 @@
   "surface3": "{{ $c.surface3 }}",
   "surface4": "{{ $c.surface4 }}",
   "font": "{{ .fonts.ui }}",
+  "transition_effect": {{ .amane.transition_effect | toJson }},
+  "transition_duration_ms": {{ .amane.transition_duration_ms | toJson }},
+  "transition_opacity": {{ .amane.transition_opacity | toJson }},
   "radius": {
     "small": {{ mul .radii.unit .radii.multiplier .radii.small }},
     "normal": {{ mul .radii.unit .radii.multiplier .radii.normal }},

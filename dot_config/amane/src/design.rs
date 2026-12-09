@@ -134,9 +134,11 @@ pub mod duration {
     pub const SLOW: Duration = Duration::from_millis(600);
 }
 
-pub mod reveal {
-    pub const DURATION: super::Duration = super::Duration::from_millis(150);
-    pub const EASING: amane::Easing = amane::Easing::Out;
+pub mod transition {
+    pub const DEFAULT_DURATION_MS: u64 = 150;
+    pub const UNDERWATER_DURATION_MULTIPLIER: u32 = 3;
+    pub const SOFT_VALUE_CELL_SIZE: f32 = 20.0;
+    pub const EASING: amane::Easing = amane::Easing::Linear;
 }
 
 pub mod osd {

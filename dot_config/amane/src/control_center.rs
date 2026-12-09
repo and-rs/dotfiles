@@ -112,10 +112,10 @@ pub fn button(monitor: &str, theme: &Theme) -> Rectangle {
         .filter_map(|section| section.indicator(theme))
         .collect();
     let icons = Row::new(icons).align(Center).gap(spacing::SMALL);
-    let border = if active { theme.accent } else { theme.surface2 };
     UiButton::new(format!("control_center:{monitor}"), "", theme)
         .variant(Variant::Ghost)
         .selected(active)
+        .border_colors(theme.surface2, theme.accent)
         .height(design::size::BUTTON)
         .padding(Padding {
             left: padding::NORMAL,
@@ -137,7 +137,6 @@ pub fn button(monitor: &str, theme: &Theme) -> Rectangle {
             }
         })
         .build()
-        .border(design::BORDER_WIDTH, border)
 }
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
@@ -152,12 +151,13 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         let state = ControlCenter::read();
         (state.monitor.as_deref() == Some(&monitor.name)).then_some(state.section)
     };
-    let Some(frame) = REVEAL.with_borrow_mut(|reveal| reveal.frame(&monitor.name, section)) else {
+    let theme = &ThemeState::read().theme;
+    let Some(frame) = REVEAL.with_borrow_mut(|reveal| {
+        reveal.frame(&monitor.name, section, theme.transition_duration())
+    }) else {
         return window.visible(false);
     };
     let section = frame.content;
-    let theme = ThemeState::read();
-    let theme = &theme.theme;
     let width = layout::WIDTH.min((monitor.width as f32 - layout::EDGE * 2.0).max(0.0));
     let preferred_height = match section {
         Section::Bluetooth | Section::Tray => layout::LIST_HEIGHT,
@@ -220,24 +220,26 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                 .align_child(End, Start)
                 .on_click(|_| ControlCenter::write().close())
                 .child(
-                    Rectangle::new()
-                        .width(width)
-                        .height(height)
-                        .opacity(frame.opacity)
-                        .fill(theme.surface1)
-                        .border(design::BORDER_WIDTH, theme.surface4)
-                        .radius(theme.radius.normal)
-                        .padding(padding::NORMAL)
-                        // Consume clicks in empty panel space, not the outside-click handler.
-                        .on_click(|_| {})
-                        .child(
-                            Column::new(vec![
-                                Box::new(Row::new(tabs).gap(spacing::SMALL)),
-                                content,
-                            ])
-                            .width(content_width)
-                            .gap(spacing::SMALL),
-                        ),
+                    frame.surface(
+                        theme,
+                        Rectangle::new()
+                            .width(width)
+                            .height(height)
+                            .fill(theme.surface1)
+                            .border(design::BORDER_WIDTH, theme.surface4)
+                            .radius(theme.radius.normal)
+                            .padding(padding::NORMAL)
+                            // Consume clicks in empty panel space, not the outside-click handler.
+                            .on_click(|_| {})
+                            .child(
+                                Column::new(vec![
+                                    Box::new(Row::new(tabs).gap(spacing::SMALL)),
+                                    content,
+                                ])
+                                .width(content_width)
+                                .gap(spacing::SMALL),
+                            ),
+                    ),
                 ),
         )
 }

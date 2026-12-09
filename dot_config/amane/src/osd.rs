@@ -369,12 +369,13 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
             .current
             .map(|(kind, level, _)| (kind, level, state.progress.value()))
     };
-    let Some(frame) = REVEAL.with_borrow_mut(|reveal| reveal.frame(&monitor.name, content)) else {
+    let theme = &ThemeState::read().theme;
+    let Some(frame) = REVEAL.with_borrow_mut(|reveal| {
+        reveal.frame(&monitor.name, content, theme.transition_duration())
+    }) else {
         return window.visible(false);
     };
     let (kind, level, fraction) = frame.content;
-    let theme = ThemeState::read();
-    let theme = &theme.theme;
     let mut text = format!("{}: {:.0}%", kind.label(), level.percent);
     let mut foreground = theme.fg;
     let mut progress = theme.accent;
@@ -384,47 +385,49 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         progress = foreground;
     }
     window.child(
-        Rectangle::new()
-            .width(Parent)
-            .height(Parent)
-            .opacity(frame.opacity)
-            .fill(theme.surface1)
-            .border(design::BORDER_WIDTH, theme.surface4)
-            .radius(theme.radius.normal)
-            .padding(osd::PADDING)
-            .align_child(Center, Center)
-            .child(
-                Column::new(children![
-                    Row::new(children![
-                        Text::new(kind.icon(level).to_string())
-                            .font(design::ICON_FONT)
-                            .size(design::ICON_SIZE)
-                            .color(foreground)
-                            .tight(),
-                        Text::new(text)
-                            .font(&theme.font)
-                            .size(design::typography::BODY_SIZE)
-                            .weight(Weight::Medium)
-                            .color(foreground),
+        frame.surface(
+            theme,
+            Rectangle::new()
+                .width(Parent)
+                .height(Parent)
+                .fill(theme.surface1)
+                .border(design::BORDER_WIDTH, theme.surface4)
+                .radius(theme.radius.normal)
+                .padding(osd::PADDING)
+                .align_child(Center, Center)
+                .child(
+                    Column::new(children![
+                        Row::new(children![
+                            Text::new(kind.icon(level).to_string())
+                                .font(design::ICON_FONT)
+                                .size(design::ICON_SIZE)
+                                .color(foreground)
+                                .tight(),
+                            Text::new(text)
+                                .font(&theme.font)
+                                .size(design::typography::BODY_SIZE)
+                                .weight(Weight::Medium)
+                                .color(foreground),
+                        ])
+                        .gap(spacing::SMALL)
+                        .align(Center),
+                        Rectangle::new()
+                            .width(osd::CONTENT_WIDTH)
+                            .height(spacing::SMALL)
+                            .fill(theme.bg)
+                            .radius(theme.radius.large)
+                            .align_child(Start, Start)
+                            .child(
+                                Rectangle::new()
+                                    .width(osd::CONTENT_WIDTH * fraction)
+                                    .height(spacing::SMALL)
+                                    .fill(progress)
+                                    .radius(theme.radius.large)
+                            ),
                     ])
-                    .gap(spacing::SMALL)
-                    .align(Center),
-                    Rectangle::new()
-                        .width(osd::CONTENT_WIDTH)
-                        .height(spacing::SMALL)
-                        .fill(theme.bg)
-                        .radius(theme.radius.large)
-                        .align_child(Start, Start)
-                        .child(
-                            Rectangle::new()
-                                .width(osd::CONTENT_WIDTH * fraction)
-                                .height(spacing::SMALL)
-                                .fill(progress)
-                                .radius(theme.radius.large)
-                        ),
-                ])
-                .gap(spacing::SMALL),
-            ),
+                    .gap(spacing::SMALL),
+                ),
+        ),
     )
 }
 

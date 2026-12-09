@@ -7,10 +7,11 @@ use std::{
 };
 
 use amane::{
-    Button as MouseButton, Center, Color, Cursor, Fill, Gradient, Padding, Parent, Rectangle, Row,
-    Size, Text, Widget,
+    Blend, Button as MouseButton, Center, Color, Cursor, Fill, Gradient, Padding, Parent,
+    Rectangle, Row, Size, Text, Widget,
 };
 
+use super::transition::Transition;
 use crate::{
     design,
     theme::{Theme, faded},
@@ -31,18 +32,32 @@ struct Interaction {
     pressed: bool,
 }
 
-thread_local! {
-    // Weak entries keep transient tray/device controls from retaining UI state forever.
-    static INTERACTIONS: RefCell<HashMap<String, Weak<Cell<Interaction>>>> = RefCell::default();
+struct Appearance {
+    fill: Fill,
+    foreground: Color,
+    border: Color,
 }
 
-fn interaction(key: String) -> Rc<Cell<Interaction>> {
-    INTERACTIONS.with_borrow_mut(|states| {
+struct Mounted {
+    pointer: Cell<Interaction>,
+    selection: RefCell<Transition>,
+}
+
+thread_local! {
+    // Weak entries keep transient tray/device controls from retaining UI state forever.
+    static MOUNTED: RefCell<HashMap<String, Weak<Mounted>>> = RefCell::default();
+}
+
+fn mounted(key: String, selected: bool) -> Rc<Mounted> {
+    MOUNTED.with_borrow_mut(|states| {
         states.retain(|_, state| state.strong_count() > 0);
         if let Some(state) = states.get(&key).and_then(Weak::upgrade) {
             return state;
         }
-        let state = Rc::new(Cell::new(Interaction::default()));
+        let state = Rc::new(Mounted {
+            pointer: Cell::default(),
+            selection: RefCell::new(Transition::new(selected)),
+        });
         states.insert(key, Rc::downgrade(&state));
         state
     })
@@ -68,6 +83,7 @@ pub struct Button<'a> {
     theme: &'a Theme,
     variant: Variant,
     selected: bool,
+    border: (Color, Color),
     disabled: bool,
     icon: Option<char>,
     trailing_icon: Option<char>,
@@ -86,6 +102,7 @@ impl<'a> Button<'a> {
             theme,
             variant: Variant::Default,
             selected: false,
+            border: (Color::TRANSPARENT, theme.accent),
             disabled: false,
             icon: None,
             trailing_icon: None,
@@ -133,6 +150,11 @@ impl<'a> Button<'a> {
         self
     }
 
+    pub fn border_colors(mut self, unselected: Color, selected: Color) -> Self {
+        self.border = (unselected, selected);
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -175,11 +197,19 @@ impl<'a> Button<'a> {
     }
 
     pub fn build(self) -> Rectangle {
-        let state = interaction(self.key.clone());
+        let state = mounted(self.key.clone(), self.selected);
         if self.disabled {
-            state.set(Interaction::default());
+            state.pointer.set(Interaction::default());
         }
-        let (fill, foreground, border) = self.colors(state.get());
+        let selection = state
+            .selection
+            .borrow_mut()
+            .advance(self.selected, self.theme.transition_duration());
+        let Appearance {
+            fill,
+            foreground,
+            border,
+        } = self.appearance(state.pointer.get(), selection.progress);
         let horizontal_padding = self.padding.left + self.padding.right;
         let content = self.content.unwrap_or_else(|| {
             let icon = |glyph| icon_glyph(glyph, foreground, design::ICON_SIZE);
@@ -227,40 +257,70 @@ impl<'a> Button<'a> {
             .align_child(Center, Center)
             .child(Row::new(vec![content]).align(Center));
         if self.disabled {
-            // Consume clicks, rather than allowing them to reach an enclosing action.
-            return surface.cursor(Cursor::Default).on_click(|_| {});
-        }
-        let hover = state.clone();
-        let press = state.clone();
-        surface = surface
-            .cursor(Cursor::Pointer)
-            .on_hover(move |inside| {
-                let mut value = hover.get();
-                value.hovered = inside;
-                if !inside {
-                    value.pressed = false;
-                }
-                hover.set(value);
-            })
-            .on_drag(move |_| {
-                let mut value = press.get();
-                value.pressed = value.hovered;
-                press.set(value);
-            })
-            .on_click(move |button| {
-                let mut value = state.get();
-                value.pressed = false;
-                state.set(value);
-                if let Some(handler) = &self.on_click {
-                    handler(button);
-                }
+            // Consume clicks and keep the mounted animation state alive.
+            surface = surface.cursor(Cursor::Default).on_click(move |_| {
+                let _ = &state;
             });
-        surface
+        } else {
+            let hover = state.clone();
+            let press = state.clone();
+            surface = surface
+                .cursor(Cursor::Pointer)
+                .on_hover(move |inside| {
+                    let mut value = hover.pointer.get();
+                    value.hovered = inside;
+                    if !inside {
+                        value.pressed = false;
+                    }
+                    hover.pointer.set(value);
+                })
+                .on_drag(move |_| {
+                    let mut value = press.pointer.get();
+                    value.pressed = value.hovered;
+                    press.pointer.set(value);
+                })
+                .on_click(move |button| {
+                    let mut value = state.pointer.get();
+                    value.pressed = false;
+                    state.pointer.set(value);
+                    if let Some(handler) = &self.on_click {
+                        handler(button);
+                    }
+                });
+        }
+        selection.over(self.theme, surface)
     }
 
-    fn colors(&self, interaction: Interaction) -> (Fill, Color, Color) {
-        let theme = self.theme;
-        let amount = if self.disabled {
+    fn appearance(&self, interaction: Interaction, progress: f32) -> Appearance {
+        let amount = self.tint_amount(interaction);
+        let (fill, foreground) = self.unselected_colors(amount);
+        let (unselected_border, selected_border) = self.border;
+        let border = blend_color(unselected_border, selected_border, progress);
+        if progress == 0.0 {
+            return Appearance {
+                fill: fill.into(),
+                foreground,
+                border,
+            };
+        }
+        let accent = self.theme.accent;
+        let alpha = design::button::SELECTED_ALPHA + (255.0 * amount).round() as u8;
+        let gradient = Gradient::linear(
+            0.0,
+            [
+                (0.0, blend_color(fill, faded(accent, alpha), progress)),
+                (1.0, blend_color(fill, faded(accent, 0), progress)),
+            ],
+        );
+        Appearance {
+            fill: gradient.into(),
+            foreground: Color::blend(foreground, accent, progress),
+            border,
+        }
+    }
+
+    fn tint_amount(&self, interaction: Interaction) -> f32 {
+        if self.disabled {
             0.0
         } else if interaction.pressed {
             design::button::PRESSED_TINT
@@ -268,18 +328,11 @@ impl<'a> Button<'a> {
             design::button::HOVER_TINT
         } else {
             0.0
-        };
-        if self.selected {
-            let alpha = design::button::SELECTED_ALPHA + (255.0 * amount).round() as u8;
-            let fill = Gradient::linear(
-                0.0,
-                [
-                    (0.0, faded(theme.accent, alpha)),
-                    (1.0, faded(theme.accent, 0)),
-                ],
-            );
-            return (fill.into(), theme.accent, theme.accent);
         }
+    }
+
+    fn unselected_colors(&self, amount: f32) -> (Color, Color) {
+        let theme = self.theme;
         let (fill, foreground) = match self.variant {
             _ if self.disabled => (theme.surface2, theme.surface4),
             Variant::Default => (theme.accent, theme.bg),
@@ -292,7 +345,7 @@ impl<'a> Button<'a> {
         } else {
             fill
         };
-        (fill.into(), foreground, Color::TRANSPARENT)
+        (fill, foreground)
     }
 }
 
@@ -308,6 +361,26 @@ fn measured_label_width(label: &Text) -> f32 {
         unreachable!("unwrapped button labels have measured widths");
     };
     width
+}
+
+fn blend_color(from: Color, to: Color, progress: f32) -> Color {
+    if progress == 0.0 {
+        return from;
+    }
+    // Blend by visible contribution so transparent stops do not darken the gradient.
+    let from_weight = f32::from(from.alpha()) * (1.0 - progress);
+    let to_weight = f32::from(to.alpha()) * progress;
+    let alpha = from_weight + to_weight;
+    if alpha == 0.0 {
+        return faded(to, 0);
+    }
+    let color = Color::blend(from, to, to_weight / alpha);
+    Color::rgba(
+        color.red(),
+        color.green(),
+        color.blue(),
+        alpha.round() as u8,
+    )
 }
 
 fn tint(base: Color, foreground: Color, amount: f32) -> Color {
@@ -362,10 +435,10 @@ mod tests {
                     tint(fill, foreground, design::button::PRESSED_TINT),
                 ),
             ] {
-                let (actual_fill, actual_foreground, border) = button.colors(interaction);
-                assert!(matches!(actual_fill, Fill::Color(color) if color == expected_fill));
+                let appearance = button.appearance(interaction, 0.0);
+                assert!(matches!(appearance.fill, Fill::Color(color) if color == expected_fill));
                 assert_eq!(
-                    (actual_foreground, border),
+                    (appearance.foreground, appearance.border),
                     (foreground, Color::TRANSPARENT)
                 );
             }
@@ -375,9 +448,13 @@ mod tests {
     #[test]
     fn selected_gradient_stays_visible_when_disabled() {
         let theme = theme();
-        let button = Button::new("selected", "Button", &theme).selected(true);
+        let button = Button::new("selected", "Button", &theme);
         let accent_stop = |button: &Button<'_>, interaction| {
-            let (fill, foreground, border) = button.colors(interaction);
+            let Appearance {
+                fill,
+                foreground,
+                border,
+            } = button.appearance(interaction, 1.0);
             let Fill::Gradient(Gradient::Linear { angle, stops }) = fill else {
                 panic!("expected selected gradient");
             };
@@ -409,16 +486,50 @@ mod tests {
     }
 
     #[test]
+    fn selection_progress_drives_the_whole_surface() {
+        let theme = theme();
+        let button = Button::new("progress", "Button", &theme).variant(Variant::Ghost);
+        let Appearance {
+            fill,
+            foreground,
+            border,
+        } = button.appearance(Interaction::default(), 0.5);
+        let Fill::Gradient(Gradient::Linear { stops, .. }) = fill else {
+            panic!("expected a fading selected gradient");
+        };
+        assert_eq!(
+            stops[0].1,
+            faded(theme.accent, design::button::SELECTED_ALPHA.div_ceil(2))
+        );
+        assert_eq!(foreground, Color::blend(theme.fg, theme.accent, 0.5));
+        assert_eq!(border, faded(theme.accent, 128));
+
+        let idle_border = faded(theme.surface2, 0);
+        let button = button.border_colors(idle_border, theme.accent);
+        assert_eq!(
+            button.appearance(Interaction::default(), 0.0).border,
+            idle_border
+        );
+        assert_eq!(
+            button.appearance(Interaction::default(), 0.5).border,
+            faded(theme.accent, 128)
+        );
+    }
+
+    #[test]
     fn keys_preserve_mounted_state_without_retaining_unmounted_controls() {
-        let first = interaction("one".into());
-        first.set(Interaction {
+        let first = mounted("one".into(), true);
+        first.pointer.set(Interaction {
             hovered: true,
             pressed: false,
         });
-        assert!(interaction("one".into()).get().hovered);
-        assert!(!interaction("two".into()).get().hovered);
+        let rebuilt = mounted("one".into(), false);
+        assert!(rebuilt.pointer.get().hovered);
+        assert!(!mounted("two".into(), false).pointer.get().hovered);
+        drop(rebuilt);
         drop(first);
-        assert!(!interaction("one".into()).get().hovered);
+        let fresh = mounted("one".into(), false);
+        assert!(!fresh.pointer.get().hovered);
     }
 
     #[test]
@@ -457,15 +568,15 @@ mod tests {
     #[test]
     fn disabling_a_button_clears_held_interaction() {
         let theme = theme();
-        let state = interaction("disabled".into());
-        state.set(Interaction {
+        let state = mounted("disabled".into(), false);
+        state.pointer.set(Interaction {
             hovered: true,
             pressed: true,
         });
         let _button = Button::new("disabled", "Disabled", &theme)
             .disabled(true)
             .build();
-        assert!(!state.get().hovered);
-        assert!(!state.get().pressed);
+        assert!(!state.pointer.get().hovered);
+        assert!(!state.pointer.get().pressed);
     }
 }

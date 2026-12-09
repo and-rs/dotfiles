@@ -367,14 +367,15 @@ pub fn popup(monitor: &Monitor) -> LayerWindow {
     } else {
         None
     };
-    let Some(frame) = POPUP_REVEAL.with_borrow_mut(|reveal| reveal.frame(&monitor.name, displayed))
-    else {
+    let theme = &ThemeState::read().theme;
+    let Some(frame) = POPUP_REVEAL.with_borrow_mut(|reveal| {
+        reveal.frame(&monitor.name, displayed, theme.transition_duration())
+    }) else {
         return popup_window(width, 0.0).visible(false);
     };
     let (popup, entry) = &frame.content;
     let timer = popup.deadline.zip(entry.notice.timeout);
-    let theme = ThemeState::read();
-    let card = card(entry, &theme.theme, width, true, timer, false, true).opacity(frame.opacity);
+    let card = frame.surface(theme, card(entry, theme, width, true, timer, false, true));
     frame.window(popup_window(width, height(&card))).child(card)
 }
 
@@ -536,19 +537,18 @@ fn sidebar_window(width: f32, height: f32) -> LayerWindow {
 
 pub fn sidebar(monitor: &Monitor) -> LayerWindow {
     let width = panel_width(monitor);
+    let theme = &ThemeState::read().theme;
     let (frame, entries, running) = {
         let state = Notifications::read();
         let replying = (state.monitor.as_deref() == Some(&monitor.name)).then_some(state.reply_to);
-        let Some(frame) =
-            SIDEBAR_REVEAL.with_borrow_mut(|reveal| reveal.frame(&monitor.name, replying))
-        else {
+        let Some(frame) = SIDEBAR_REVEAL.with_borrow_mut(|reveal| {
+            reveal.frame(&monitor.name, replying, theme.transition_duration())
+        }) else {
             return sidebar_window(width, 0.0).visible(false);
         };
         (frame, state.entries.clone(), state.running)
     };
     let reply_to = frame.content;
-    let theme = ThemeState::read();
-    let theme = &theme.theme;
     let inside = (width - padding::NORMAL * 2.0).max(0.0);
     let budget =
         (monitor.height as f32 - layout::TOP - layout::EDGE - padding::NORMAL * 2.0).max(0.0);
@@ -644,15 +644,17 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
             }
         })
         .child(
-            Rectangle::new()
-                .width(Parent)
-                .height(Parent)
-                .opacity(frame.opacity)
-                .padding(padding::NORMAL)
-                .fill(theme.surface1)
-                .radius(theme.radius.normal)
-                .border(design::BORDER_WIDTH, theme.surface4)
-                .child(content),
+            frame.surface(
+                theme,
+                Rectangle::new()
+                    .width(Parent)
+                    .height(Parent)
+                    .fill(theme.surface1)
+                    .padding(padding::NORMAL)
+                    .radius(theme.radius.normal)
+                    .border(design::BORDER_WIDTH, theme.surface4)
+                    .child(content),
+            ),
         )
 }
 
