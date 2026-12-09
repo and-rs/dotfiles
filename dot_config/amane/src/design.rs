@@ -137,7 +137,7 @@ pub mod duration {
 pub mod transition {
     pub const DEFAULT_DURATION_MS: u64 = 150;
     pub const UNDERWATER_DURATION_MULTIPLIER: u32 = 3;
-    pub const SOFT_VALUE_CELL_SIZE: f32 = 20.0;
+    pub const SOFT_VALUE_CELL_SIZE: f32 = 64.0;
     pub const EASING: amane::Easing = amane::Easing::Linear;
 }
 

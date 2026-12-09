@@ -14,13 +14,34 @@ fn white_noise(cell: vec2<f32>) -> f32 {
     return fract((mixed.x + mixed.y) * mixed.z);
 }
 
-fn value_noise(point: vec2<f32>) -> f32 {
-    let cell = floor(point);
-    let f = fract(point);
-    let weight = f * f * (3.0 - 2.0 * f);
-    let top = mix(white_noise(cell), white_noise(cell + vec2<f32>(1.0, 0.0)), weight.x);
-    let bottom = mix(white_noise(cell + vec2<f32>(0.0, 1.0)), white_noise(cell + 1.0), weight.x);
-    return mix(top, bottom, weight.y);
+const DIAGONAL = 0.70710678;
+const GRADIENTS = array<vec2<f32>, 8>(
+    vec2<f32>(1.0, 0.0), vec2<f32>(DIAGONAL, DIAGONAL),
+    vec2<f32>(0.0, 1.0), vec2<f32>(-DIAGONAL, DIAGONAL),
+    vec2<f32>(-1.0, 0.0), vec2<f32>(-DIAGONAL, -DIAGONAL),
+    vec2<f32>(0.0, -1.0), vec2<f32>(DIAGONAL, -DIAGONAL),
+);
+
+fn simplex_corner(cell: vec2<f32>, offset: vec2<f32>) -> f32 {
+    let gradient = GRADIENTS[u32(white_noise(cell) * 8.0)];
+    // Fade by distance from the corner, independent of direction.
+    let falloff = max(0.5 - dot(offset, offset), 0.0);
+    let weight = falloff * falloff;
+    return weight * weight * dot(gradient, offset);
+}
+
+fn simplex_noise(point: vec2<f32>) -> f32 {
+    // Skew into a square grid to locate the triangle, then unskew its corners.
+    let skew = 0.3660254;
+    let unskew = 0.21132487;
+    let cell = floor(point + (point.x + point.y) * skew);
+    let first = point - cell + (cell.x + cell.y) * unskew;
+    let middle = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), first.x > first.y);
+    let second = first - middle + unskew;
+    let third = first - 1.0 + 2.0 * unskew;
+    return 70.0 * (simplex_corner(cell, first)
+        + simplex_corner(cell + middle, second)
+        + simplex_corner(cell + 1.0, third));
 }
 
 fn refracted_light(point: vec2<f32>, phase: f32, depth: f32) -> f32 {
@@ -85,10 +106,10 @@ fn main(input: Corner) -> @location(0) vec4<f32> {
         case 1u: { threshold = interleaved_gradient(cell); }
         case 2u: { threshold = bayer(vec2<u32>(cell)); }
         case 3u: {
-            // Interpolated noise clusters around the midpoint. Spread the thresholds so
-            // the effect keeps changing throughout the same interval as the other patterns.
             let cell_size = values[2].x;
-            threshold = smoothstep(0.12, 0.88, value_noise(point / cell_size + noise_offset));
+            let noise = simplex_noise(point / cell_size + noise_offset);
+            // Spread the thresholds so the pattern changes throughout the sweep.
+            threshold = smoothstep(-0.62, 0.62, noise);
         }
         default: {}
     }
