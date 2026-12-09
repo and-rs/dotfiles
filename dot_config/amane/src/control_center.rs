@@ -1,6 +1,7 @@
 mod battery;
 mod bluetooth;
 mod dbus;
+mod panel;
 mod tray;
 mod ui;
 mod wifi;
@@ -8,8 +9,8 @@ mod wifi;
 use std::cell::RefCell;
 
 use amane::{
-    Button, Center, Column, End, Full, Key, Keyboard, Layer, LayerWindow, Monitor, Padding, Parent,
-    Rectangle, Row, Service, Size, Start, Widget, Zone,
+    Button, Center, End, Full, Key, Keyboard, Layer, LayerWindow, Monitor, Padding, Parent,
+    Rectangle, Row, Service, Start, Widget, Zone,
 };
 
 use crate::{
@@ -49,15 +50,6 @@ impl Section {
         }
         if self == Self::Tray {
             tray::set_active(active);
-        }
-    }
-
-    fn content(self, theme: &Theme, width: f32, height: f32) -> Box<dyn Widget> {
-        match self {
-            Self::Tray => Box::new(tray::view(theme, width, height)),
-            Self::Bluetooth => Box::new(bluetooth::view(theme, width, height)),
-            Self::Wifi => Box::new(wifi::view(theme, width)),
-            Self::Battery => Box::new(battery::view(theme, width)),
         }
     }
 
@@ -155,48 +147,13 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(frame) = REVEAL.with_borrow_mut(|reveal| {
         reveal.frame(&monitor.name, section, theme.transition_duration())
     }) else {
+        panel::unmount(&monitor.name);
         return window.visible(false);
     };
-    let section = frame.content;
-    let width = layout::WIDTH.min((monitor.width as f32 - layout::EDGE * 2.0).max(0.0));
-    let preferred_height = match section {
-        Section::Bluetooth | Section::Tray => layout::LIST_HEIGHT,
-        _ => layout::HEIGHT,
-    };
-    let height =
-        preferred_height.min((monitor.height as f32 - layout::TOP - layout::EDGE).max(0.0));
-    let content_width = (width - padding::NORMAL * 2.0).max(0.0);
-    let tab_count = Section::ALL.len() as f32;
-    let tab_width = (content_width - spacing::SMALL * (tab_count - 1.0)).max(0.0) / tab_count;
-    let tabs = Section::ALL
-        .into_iter()
-        .map(|tab| {
-            let name = monitor.name.clone();
-            Box::new(
-                UiButton::new(format!("tab:{name}:{}", tab.label()), tab.label(), theme)
-                    .variant(Variant::Ghost)
-                    .selected(section == tab)
-                    .width(tab_width)
-                    .height(layout::TAB_HEIGHT)
-                    .padding(spacing::EXTRA_SMALL)
-                    .on_click(move |button| {
-                        if button == Button::Left {
-                            ControlCenter::write().open(&name, tab);
-                        }
-                    })
-                    .build(),
-            ) as Box<dyn amane::Widget>
-        })
-        .collect();
-    let content_height =
-        (height - padding::NORMAL * 2.0 - layout::TAB_HEIGHT - spacing::SMALL).max(0.0);
-    let content = section.content(theme, content_width, content_height);
-    let height = match content.height() {
-        Size::Fixed(content_height) => {
-            content_height + padding::NORMAL * 2.0 + layout::TAB_HEIGHT + spacing::SMALL
-        }
-        Size::Parent => height,
-    };
+    let name = monitor.name.clone();
+    let panel = panel::view(monitor, frame.content, theme, move |tab| {
+        ControlCenter::write().open(&name, tab);
+    });
     frame
         .window(window)
         .on_key(|key| {
@@ -219,28 +176,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                 })
                 .align_child(End, Start)
                 .on_click(|_| ControlCenter::write().close())
-                .child(
-                    frame.surface(
-                        theme,
-                        Rectangle::new()
-                            .width(width)
-                            .height(height)
-                            .fill(theme.surface1)
-                            .border(design::BORDER_WIDTH, theme.surface4)
-                            .radius(theme.radius.normal)
-                            .padding(padding::NORMAL)
-                            // Consume clicks in empty panel space, not the outside-click handler.
-                            .on_click(|_| {})
-                            .child(
-                                Column::new(vec![
-                                    Box::new(Row::new(tabs).gap(spacing::SMALL)),
-                                    content,
-                                ])
-                                .width(content_width)
-                                .gap(spacing::SMALL),
-                            ),
-                    ),
-                ),
+                .child(frame.surface(theme, panel)),
         )
 }
 

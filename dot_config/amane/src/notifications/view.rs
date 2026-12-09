@@ -8,8 +8,8 @@ use std::{
 
 use amane::{
     Button, Center, Column, End, Full, Horizontal, Image, Key, Keyboard, Layer, LayerWindow,
-    Margin, Monitor, Parent, Rectangle, Row, Service, Size, Start, Text, TextInput, Vertical,
-    Widget, Zone, children,
+    Margin, Monitor, Parent, Rectangle, Row, Service, Size, Start, TextInput, Vertical, Widget,
+    Zone, children,
 };
 
 use super::{Entry, Notice, Notifications, Popup};
@@ -52,9 +52,7 @@ fn bell_button(monitor: &str, theme: &Theme, count: usize, selected: bool) -> Re
         } else {
             count.to_string()
         };
-        let label = text(value, theme)
-            .color(theme.accent)
-            .weight(typography::BODY_WEIGHT);
+        let label = theme.body_text(value).color(theme.accent);
         let Size::Fixed(label_width) = label.width() else {
             unreachable!("an unwrapped count has an intrinsic width");
         };
@@ -81,13 +79,6 @@ fn bell_button(monitor: &str, theme: &Theme, count: usize, selected: bool) -> Re
             }
         })
         .build()
-}
-
-fn text(value: impl Into<String>, theme: &Theme) -> Text {
-    Text::new(value)
-        .font(&theme.font)
-        .size(typography::BODY_SIZE)
-        .color(theme.fg)
 }
 
 fn height(widget: &impl Widget) -> f32 {
@@ -172,7 +163,8 @@ fn card(
     let badge = match notice.image.get().map(super::images::Preview::path) {
         Some(path) if show_image && Image::loaded(path) => badge.fill(Image::contain(path)),
         _ => badge.child(
-            text(initial, theme)
+            theme
+                .text(initial)
                 .size(typography::HEADLINE_SIZE)
                 .weight(typography::HEADLINE_WEIGHT),
         ),
@@ -209,7 +201,8 @@ fn card(
         }
     }
 
-    let app_name = text(&notice.app, theme)
+    let app_name = theme
+        .text(&notice.app)
         .color(theme.surface4)
         .elide()
         .max_lines(1);
@@ -227,7 +220,8 @@ fn card(
     } else {
         Box::new(app_name)
     };
-    let title = text(&notice.title, theme)
+    let title = theme
+        .text(&notice.title)
         .weight(typography::HEADLINE_WEIGHT)
         .wrap()
         .elide()
@@ -302,7 +296,7 @@ fn card(
                 .radius(theme.radius.small)
                 .child(input),
         ));
-        content.push(Box::new(text("Enter to send", theme).color(theme.surface4)));
+        content.push(Box::new(theme.text("Enter to send").color(theme.surface4)));
     }
     if let Some((deadline, duration)) = timer {
         content.push(Box::new(timer_bar(available, deadline, duration, theme)));
@@ -558,7 +552,11 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
                 .width(Parent)
                 .height(design::size::BUTTON)
                 .align_child(Start, Center)
-                .child(text("Notifications", theme).weight(typography::HEADLINE_WEIGHT)),
+                .child(
+                    theme
+                        .text("Notifications")
+                        .weight(typography::HEADLINE_WEIGHT)
+                ),
             close_button("notification_history:close".into(), theme, close_sidebar),
         ])
         .width(Parent)
@@ -589,7 +587,7 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
         } else {
             "Notification service unavailable"
         };
-        let message = text(message, theme).color(theme.surface4);
+        let message = theme.text(message).color(theme.surface4);
         anchored_scroll_area(
             "notification_history",
             monitor.name.clone(),

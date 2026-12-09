@@ -109,7 +109,8 @@ fn summary(state: &State, theme: &Theme) -> Column {
     let mut content: Vec<Box<dyn Widget>> = children![
         Row::new(children![
             ui::icon(glyph(&state.wifi, false), color),
-            ui::body(state.network_label(), theme)
+            theme
+                .text(state.network_label())
                 .weight(typography::HEADLINE_WEIGHT)
                 .elide()
                 .max_lines(1),
@@ -117,7 +118,8 @@ fn summary(state: &State, theme: &Theme) -> Column {
         .width(Parent)
         .align(Center)
         .gap(spacing::SMALL),
-        ui::body(state.connection_label(), theme)
+        theme
+            .body_text(state.connection_label())
             .color(color)
             .elide()
             .max_lines(1),
@@ -130,7 +132,7 @@ fn summary(state: &State, theme: &Theme) -> Column {
 
 fn detail_row(label: &str, value: &str, theme: &Theme, width: f32) -> Box<dyn Widget> {
     let label = ui::supporting(label, theme);
-    let value = ui::body(value, theme);
+    let value = theme.body_text(value);
     let (Size::Fixed(label_width), Size::Fixed(value_width)) =
         (Widget::width(&label), Widget::width(&value))
     else {
@@ -179,7 +181,7 @@ fn details(state: &State, theme: &Theme, width: f32) -> Column {
         unreachable!("detail rows have intrinsic height");
     };
     let mut content = children![
-        ui::body("Details", theme).weight(typography::HEADLINE_WEIGHT),
+        theme.text("Details").weight(typography::HEADLINE_WEIGHT),
         Rectangle::new()
             .width(Parent)
             .height(rows_height + padding::NORMAL * 2.0)

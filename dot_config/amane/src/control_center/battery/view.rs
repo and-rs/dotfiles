@@ -153,12 +153,12 @@ impl Mode {
     }
 }
 
-fn mode_button(
+fn mode_button<'a>(
     profile: &'static str,
     label: &str,
     profiles: &Profiles,
-    theme: &Theme,
-) -> Rectangle {
+    theme: &'a Theme,
+) -> UiButton<'a> {
     let mode = Mode::new(profile, profiles);
     UiButton::new(format!("power_mode:{profile}"), label, theme)
         .variant(Variant::Secondary)
@@ -171,7 +171,6 @@ fn mode_button(
                 request_profile(profile);
             }
         })
-        .build()
 }
 
 fn mode_selector(profiles: &Profiles, theme: &Theme, width: f32) -> Column {
@@ -180,25 +179,10 @@ fn mode_selector(profiles: &Profiles, theme: &Theme, width: f32) -> Column {
         ("balanced", "Balanced"),
         ("performance", "Performance"),
     ];
-    let minimum_width = modes
-        .iter()
-        .map(|(_, label)| UiButton::compact_label_width(label, theme))
-        .fold(0.0_f32, f32::max);
-    let needed =
-        minimum_width * modes.len() as f32 + spacing::EXTRA_SMALL * (modes.len() - 1) as f32;
     let buttons = modes
         .into_iter()
-        .map(|(profile, label)| {
-            Box::new(mode_button(profile, label, profiles, theme)) as Box<dyn Widget>
-        })
-        .collect();
-    if width < needed {
-        return Column::new(buttons).width(Parent).gap(spacing::EXTRA_SMALL);
-    }
-    Column::new(children![
-        Row::new(buttons).width(Parent).gap(spacing::EXTRA_SMALL)
-    ])
-    .width(Parent)
+        .map(|(profile, label)| mode_button(profile, label, profiles, theme));
+    ui::compact_buttons(buttons, width, spacing::EXTRA_SMALL)
 }
 
 fn restriction(reason: &str, inhibited: bool) -> &'static str {
@@ -256,7 +240,7 @@ fn detail_content(
         let metrics: Vec<_> = details
             .metrics()
             .into_iter()
-            .map(|(label, value)| (ui::supporting(label, theme), ui::body(value, theme)))
+            .map(|(label, value)| (ui::supporting(label, theme), theme.body_text(value)))
             .collect();
         let label_width = metrics
             .iter()
@@ -274,7 +258,7 @@ fn detail_content(
             label_width + spacing::SMALL + value_width > width
         });
         if !metrics.is_empty() {
-            content.push(Box::new(ui::body("Details", theme)));
+            content.push(Box::new(theme.body_text("Details")));
         }
         for (label, value) in metrics {
             if stacked {
@@ -338,7 +322,7 @@ fn content(reading: &Reading, profiles: &Profiles, theme: &Theme, width: f32) ->
     let overview = Column::new(children![
         summary(reading, theme, width),
         Column::new(children![
-            ui::body("Power mode", theme),
+            theme.body_text("Power mode"),
             mode_selector(profiles, theme, width),
             ui::supporting(feedback, theme)
                 .color(feedback_color)
@@ -524,7 +508,7 @@ mod tests {
         };
         assert!(
             wide_height
-                >= ui::body("Power mode", &theme).height_in(380.0)
+                >= theme.body_text("Power mode").height_in(380.0)
                     + crate::design::button::COMPACT_HEIGHT
                     + details_height
         );

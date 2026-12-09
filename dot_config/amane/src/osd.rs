@@ -14,7 +14,7 @@ use std::{
 
 use amane::{
     Animation, Center, Column, IpcCall, Keyboard, Layer, LayerWindow, Monitor, Parent, Rectangle,
-    Row, Service, Start, Text, Weight, Zone, children,
+    Row, Service, Start, Text, Zone, children,
 };
 
 use crate::{
@@ -403,11 +403,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                                 .size(design::ICON_SIZE)
                                 .color(foreground)
                                 .tight(),
-                            Text::new(text)
-                                .font(&theme.font)
-                                .size(design::typography::BODY_SIZE)
-                                .weight(Weight::Medium)
-                                .color(foreground),
+                            theme.body_text(text).color(foreground),
                         ])
                         .gap(spacing::SMALL)
                         .align(Center),

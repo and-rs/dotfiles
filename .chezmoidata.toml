@@ -1,12 +1,12 @@
-theme = "neovim-light"
+theme = "github-light"
 
 [amane]
 # underwater, white_noise, interleaved_gradient, bayer, soft_value
-transition_effect = "interleaved_gradient"
+transition_effect = "soft_value"
 # Underwater takes 3x the base duration. 0 makes transitions instant.
-transition_duration_ms = 150
+transition_duration_ms = 250
 # Overlay strength from 0.0 (off) to 1.0.
-transition_opacity = 0.3
+transition_opacity = 0.2
 
 [fonts]
 ui = "Inter"

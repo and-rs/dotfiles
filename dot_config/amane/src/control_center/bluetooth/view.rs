@@ -86,7 +86,7 @@ fn fixed_height(widget: &impl Widget) -> f32 {
     height
 }
 
-fn action_button(label: &str, action: Option<Action>, theme: &Theme) -> Rectangle {
+fn action_button<'a>(label: &str, action: Option<Action>, theme: &'a Theme) -> UiButton<'a> {
     let variant = if matches!(action, Some(Action::Forget(_))) {
         Variant::Destructive
     } else {
@@ -104,27 +104,13 @@ fn action_button(label: &str, action: Option<Action>, theme: &Theme) -> Rectangl
                 request(action.clone());
             }
         })
-        .build()
 }
 
 fn controls(actions: Vec<(&str, Option<Action>)>, theme: &Theme, width: f32) -> Column {
-    let minimum_width = actions
-        .iter()
-        .map(|(label, _)| UiButton::compact_label_width(label, theme))
-        .fold(0.0_f32, f32::max);
-    let needed = minimum_width * actions.len() as f32
-        + spacing::SMALL * actions.len().saturating_sub(1) as f32;
     let buttons = actions
         .into_iter()
-        .map(|(label, action)| Box::new(action_button(label, action, theme)) as Box<dyn Widget>)
-        .collect();
-    if width < needed {
-        return Column::new(buttons).width(Parent).gap(spacing::SMALL);
-    }
-    Column::new(children![
-        Row::new(buttons).width(Parent).gap(spacing::SMALL)
-    ])
-    .width(Parent)
+        .map(|(label, action)| action_button(label, action, theme));
+    ui::compact_buttons(buttons, width, spacing::SMALL)
 }
 
 fn summary(state: &State, theme: &Theme, width: f32) -> Column {
@@ -149,12 +135,13 @@ fn summary(state: &State, theme: &Theme, width: f32) -> Column {
     let mut content = children![
         Row::new(children![
             ui::icon(glyph, color),
-            ui::body("Bluetooth", theme).weight(typography::HEADLINE_WEIGHT),
+            theme.text("Bluetooth").weight(typography::HEADLINE_WEIGHT),
         ])
         .width(Parent)
         .align(Center)
         .gap(spacing::SMALL),
-        ui::body(state.status_label(), theme)
+        theme
+            .body_text(state.status_label())
             .color(color)
             .elide()
             .max_lines(1),
@@ -260,7 +247,8 @@ fn device_card(
         theme.fg
     };
     let mut content = children![
-        ui::body(&device.name, theme)
+        theme
+            .text(&device.name)
             .weight(typography::HEADLINE_WEIGHT)
             .color(color)
             .elide()
@@ -302,8 +290,7 @@ fn device_list(state: &State, theme: &Theme, width: f32) -> Column {
                 continue;
             }
             content.push(
-                Box::new(ui::body(label, theme).weight(typography::HEADLINE_WEIGHT))
-                    as Box<dyn Widget>,
+                Box::new(theme.text(label).weight(typography::HEADLINE_WEIGHT)) as Box<dyn Widget>,
             );
             for device in devices {
                 content.push(Box::new(device_card(device, snapshot, state, theme, width)));
@@ -501,7 +488,7 @@ mod tests {
     #[test]
     fn actions_keep_parent_width_at_compact_height() {
         let theme = theme();
-        let button = action_button("Connect", None, &theme);
+        let button = action_button("Connect", None, &theme).build();
         assert_eq!(Widget::width(&button), Parent);
         assert_eq!(fixed_height(&button), design::button::COMPACT_HEIGHT);
         let actions = || vec![("Connect", None), ("Forget", None)];

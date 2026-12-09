@@ -1,4 +1,4 @@
-use amane::{Center, Parent, Rectangle, Row, Size, Start, Text, Weight, Widget};
+use amane::{Center, Parent, Rectangle, Row, Size, Start, Text, Widget};
 use niri_ipc::Window;
 
 use crate::{design, niri::Niri, theme::Theme};
@@ -16,14 +16,8 @@ fn labels(window: Option<&Window>) -> (&str, Option<&str>) {
 
 pub fn view(niri: &Niri, output: &str, theme: &Theme, width: f32) -> Rectangle {
     let (title, app) = labels(niri.active_window(output));
-    let label = |value| {
-        Text::new(value)
-            .font(&theme.font)
-            .size(design::typography::BODY_SIZE)
-            .weight(Weight::Medium)
-    };
-    let title = label(title).color(theme.fg);
-    let app = app.map(|app| label(app).color(theme.surface4));
+    let title = theme.body_text(title);
+    let app = app.map(|app| theme.body_text(app).color(theme.surface4));
     let gap = design::spacing::SMALL;
     let app_width = app.as_ref().map_or(0.0, |app| {
         natural_width(app).min((width - gap).max(0.0) / 2.0)

@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use amane::{
     App, Center, Full, Layer, LayerWindow, Monitor, Padding, Parent, Rectangle, Row, Service, Size,
-    Text, Vertical, Weight, Widget, Zone, children,
+    Vertical, Widget, Zone, children,
 };
 use chrono::Local;
 use niri::Niri;
@@ -90,13 +90,6 @@ fn bar(monitor: &Monitor) -> LayerWindow {
     let theme = &state.theme;
     let clock = Clock::read();
     let niri = Niri::read();
-    let clock_text = |text: &str| {
-        Text::new(text)
-            .font(&theme.font)
-            .size(design::typography::BODY_SIZE)
-            .weight(Weight::Medium)
-            .color(theme.fg)
-    };
     let panel_padding = Padding {
         left: 4.0,
         right: 12.0,
@@ -108,10 +101,10 @@ fn bar(monitor: &Monitor) -> LayerWindow {
     let buttons = bar_buttons::view(&monitor.name, theme);
     let control = control_center::button(&monitor.name, theme);
     let clock = Rectangle::new()
-        .width(clock_text(design::CLOCK_WIDTH_REFERENCE).width())
+        .width(theme.body_text(design::CLOCK_WIDTH_REFERENCE).width())
         .height(Parent)
         .align_child(Center, Center)
-        .child(clock_text(&clock.0));
+        .child(theme.body_text(&clock.0));
     let fixed_width = [&workspaces as &dyn Widget, &buttons, &control, &clock]
         .into_iter()
         .map(|widget| match widget.width() {

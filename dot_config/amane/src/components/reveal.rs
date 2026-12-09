@@ -24,9 +24,7 @@ pub struct Frame<T> {
 
 impl<T> Frame<T> {
     pub fn surface(&self, theme: &Theme, surface: Rectangle) -> Rectangle {
-        let progress = self.transition.progress;
-        let opacity = progress * progress * (3.0 - 2.0 * progress);
-        self.transition.over(theme, surface.opacity(opacity))
+        self.transition.reveal(theme, surface)
     }
 
     pub fn window(&self, window: LayerWindow) -> LayerWindow {

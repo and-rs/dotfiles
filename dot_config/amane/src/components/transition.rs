@@ -26,27 +26,26 @@ struct Motion {
 }
 
 #[derive(Default)]
-pub(super) struct Transition {
+pub(crate) struct Transition {
     target: bool,
     motion: Option<Motion>,
 }
 
 impl Transition {
-    pub(super) fn new(target: bool) -> Self {
+    pub(crate) fn new(target: bool) -> Self {
         Self {
             target,
             motion: None,
         }
     }
 
-    pub(super) fn advance(&mut self, target: bool, duration: Duration) -> Sample {
+    pub(crate) fn advance(&mut self, target: bool, duration: Duration) -> Sample {
         let progress = f32::from(target);
-        if self.target != target {
-            if duration.is_zero() {
-                self.motion = None;
-            } else {
-                retarget(&mut self.motion, f32::from(self.target), progress, duration);
-            }
+        if duration.is_zero() {
+            self.motion = None;
+            self.target = target;
+        } else if self.target != target {
+            retarget(&mut self.motion, f32::from(self.target), progress, duration);
             self.target = target;
         }
         if let Some(motion) = &self.motion {
@@ -83,12 +82,18 @@ fn retarget(slot: &mut Option<Motion>, from: f32, to: f32, duration: Duration) {
     *slot = Some(motion);
 }
 
-pub(super) struct Sample {
-    pub(super) progress: f32,
+pub(crate) struct Sample {
+    pub(crate) progress: f32,
     noise_offset: Option<[f32; 2]>,
 }
 
 impl Sample {
+    pub(crate) fn reveal(&self, theme: &Theme, surface: Rectangle) -> Rectangle {
+        let progress = self.progress;
+        let opacity = progress * progress * (3.0 - 2.0 * progress);
+        self.over(theme, surface.opacity(opacity))
+    }
+
     pub(super) fn over(&self, theme: &Theme, surface: Rectangle) -> Rectangle {
         if self.progress <= 0.0 || self.progress >= 1.0 || theme.transition_opacity == 0.0 {
             return surface;

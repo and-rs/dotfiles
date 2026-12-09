@@ -1,4 +1,4 @@
-use amane::{Canvas, Cap, Center, Color, Path, Rectangle, Row, Shape, Stack, Text, children};
+use amane::{Canvas, Cap, Center, Color, Path, Rectangle, Row, Shape, Stack, children};
 
 use crate::{
     design::{self, indicator as tokens, spacing},
@@ -63,11 +63,9 @@ pub(super) fn view(battery: Battery, theme: &Theme, charge_opacity: f32) -> Row 
         ));
     }
     Row::new(children![
-        Text::new(format!("{:.0}%", battery.level * 100.0))
-            .font(&theme.font)
-            .size(design::typography::BODY_SIZE)
-            .weight(tokens::BATTERY_WEIGHT)
-            .color(theme.fg),
+        theme
+            .text(format!("{:.0}%", battery.level * 100.0))
+            .weight(tokens::BATTERY_WEIGHT),
         Row::new(children![
             Stack::new(layers),
             Rectangle::new()

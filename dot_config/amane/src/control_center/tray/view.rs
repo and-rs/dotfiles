@@ -59,7 +59,8 @@ fn item_row(item: &Item, theme: &Theme, width: f32) -> Rectangle {
         theme.fg
     };
     let mut labels = children![
-        ui::body(&item.title, theme)
+        theme
+            .text(&item.title)
             .weight(typography::HEADLINE_WEIGHT)
             .color(color)
             .elide()
@@ -172,7 +173,7 @@ fn menu_row(entry: &Entry, menu: &Menu, theme: &Theme, width: f32) -> Rectangle 
 }
 
 fn header(state: &State, theme: &Theme, width: f32) -> Column {
-    let mut content = children![ui::body("Tray", theme).weight(typography::HEADLINE_WEIGHT),];
+    let mut content = children![theme.text("Tray").weight(typography::HEADLINE_WEIGHT),];
     if let Some(menu) = &state.menu {
         content.push(Box::new(
             UiButton::new("tray_back", "Back", theme)
@@ -187,7 +188,7 @@ fn header(state: &State, theme: &Theme, width: f32) -> Column {
                 .build(),
         ));
         content.push(Box::new(
-            ui::body(&menu.item.title, theme).elide().max_lines(1),
+            theme.body_text(&menu.item.title).elide().max_lines(1),
         ));
     } else {
         let visible = state.items.iter().filter(|i| i.visible()).count();

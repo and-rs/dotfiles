@@ -1,6 +1,6 @@
 use std::{env, fs, path::Path, time::Duration};
 
-use amane::{Color, Service};
+use amane::{Color, Service, Text};
 use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::design;
@@ -70,6 +70,17 @@ pub fn faded(color: Color, alpha: u8) -> Color {
 }
 
 impl Theme {
+    pub fn text(&self, value: impl Into<String>) -> Text {
+        Text::new(value)
+            .font(&self.font)
+            .size(design::typography::BODY_SIZE)
+            .color(self.fg)
+    }
+
+    pub fn body_text(&self, value: impl Into<String>) -> Text {
+        self.text(value).weight(design::typography::BODY_WEIGHT)
+    }
+
     pub fn transition_duration(&self) -> Duration {
         let base = Duration::from_millis(self.transition_duration_ms);
         match self.transition_effect {

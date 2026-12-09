@@ -1,4 +1,4 @@
-use amane::{Button, Center, Padding, Rectangle, Row, Text, Widget, children};
+use amane::{Button, Center, Padding, Rectangle, Row, Widget, children};
 
 use crate::{
     components::{Button as UiButton, Variant},
@@ -13,10 +13,7 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
 
     if !niri.ready() {
         return Row::new(children![
-            Text::new("niri unavailable")
-                .font(&theme.font)
-                .size(design::typography::BODY_SIZE)
-                .color(faded(theme.fg, 140)),
+            theme.text("niri unavailable").color(faded(theme.fg, 140)),
         ]);
     }
     let mut buttons: Vec<Box<dyn Widget>> = Vec::new();
@@ -43,12 +40,7 @@ pub fn view(niri: &Niri, output: &str, theme: &Theme) -> Row {
                 .width(design::workspace::CONTENT_HEIGHT)
                 .height(design::workspace::CONTENT_HEIGHT)
                 .align_child(Center, Center)
-                .child(
-                    Text::new(workspace.idx.to_string())
-                        .font(&theme.font)
-                        .size(design::typography::BODY_SIZE)
-                        .color(foreground),
-                ),
+                .child(theme.text(workspace.idx.to_string()).color(foreground)),
         ];
         if map.width > 0.0 {
             content.push(Box::new(map.view(theme, 16.0)));

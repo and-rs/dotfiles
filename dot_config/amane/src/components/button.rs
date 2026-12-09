@@ -129,13 +129,8 @@ impl<'a> Button<'a> {
         self
     }
 
-    pub fn compact_label_width(label: &str, theme: &Theme) -> f32 {
-        let width = measured_label_width(&label_text(label, theme));
-        width + design::button::COMPACT_PADDING.left + design::button::COMPACT_PADDING.right
-    }
-
     pub fn label_width(&self) -> f32 {
-        measured_label_width(&label_text(self.label.as_str(), self.theme))
+        measured_label_width(&self.theme.body_text(self.label.as_str()))
             + self.padding.left
             + self.padding.right
     }
@@ -218,7 +213,7 @@ impl<'a> Button<'a> {
                 children.push(Box::new(icon(glyph)));
             }
             if !self.label.is_empty() {
-                let label = label_text(self.label, self.theme).color(foreground);
+                let label = self.theme.body_text(self.label).color(foreground);
                 let mut width = measured_label_width(&label);
                 if let Some(Size::Fixed(available)) = self.width {
                     let icons = children.len() + usize::from(self.trailing_icon.is_some());
@@ -349,13 +344,6 @@ impl<'a> Button<'a> {
     }
 }
 
-fn label_text(label: impl Into<String>, theme: &Theme) -> Text {
-    Text::new(label)
-        .font(&theme.font)
-        .size(design::typography::BODY_SIZE)
-        .weight(design::typography::BODY_WEIGHT)
-}
-
 fn measured_label_width(label: &Text) -> f32 {
     let Size::Fixed(width) = label.width() else {
         unreachable!("unwrapped button labels have measured widths");
@@ -384,29 +372,37 @@ fn blend_color(from: Color, to: Color, progress: f32) -> Color {
 }
 
 fn tint(base: Color, foreground: Color, amount: f32) -> Color {
-    if base.alpha() == 0 {
-        return Color::rgba(
+    let with_alpha = |alpha| {
+        Color::rgba(
             foreground.red(),
             foreground.green(),
             foreground.blue(),
-            (255.0 * amount).round() as u8,
-        );
-    }
-    let mix = |base: u8, foreground: u8| {
-        (base as f32 + (foreground as f32 - base as f32) * amount).round() as u8
+            alpha,
+        )
     };
-    Color::rgba(
-        mix(base.red(), foreground.red()),
-        mix(base.green(), foreground.green()),
-        mix(base.blue(), foreground.blue()),
-        base.alpha(),
-    )
+    match base.alpha() {
+        0 => with_alpha((255.0 * amount).round() as u8),
+        alpha => Color::blend(base, with_alpha(alpha), amount),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::theme::test_theme as theme;
+
+    #[test]
+    fn tint_uses_foreground_rgb_without_its_alpha() {
+        let foreground = Color::rgba(100, 150, 200, 90);
+        assert_eq!(
+            tint(Color::TRANSPARENT, foreground, 0.5),
+            Color::rgba(100, 150, 200, 128)
+        );
+        assert_eq!(
+            tint(Color::rgba(0, 50, 100, 70), foreground, 0.5),
+            Color::rgba(50, 100, 150, 70)
+        );
+    }
 
     #[test]
     fn variants_and_interaction_states_use_theme_colors() {
@@ -552,13 +548,12 @@ mod tests {
     fn compact_labels_fit_their_shared_height_and_measured_width() {
         let theme = theme();
         let label = "Power saver";
-        let button = Button::new("compact", label, &theme).compact().build();
-        assert_eq!(
-            button.width(),
-            Size::Fixed(Button::compact_label_width(label, &theme))
-        );
+        let button = Button::new("compact", label, &theme).compact();
+        let width = button.label_width();
+        let button = button.build();
+        assert_eq!(button.width(), Size::Fixed(width));
         assert_eq!(button.height(), Size::Fixed(design::button::COMPACT_HEIGHT));
-        let Size::Fixed(label_height) = label_text(label, &theme).height() else {
+        let Size::Fixed(label_height) = theme.body_text(label).height() else {
             panic!("expected intrinsic label height");
         };
         let padding = design::button::COMPACT_PADDING;

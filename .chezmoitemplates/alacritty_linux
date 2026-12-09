@@ -17,9 +17,9 @@ offset = { y = 7, x = 0 }
 glyph_offset = { y = 4, x = 0 }
 
 #normal = { family = "MD IO Trial"}
-#normal = { family = "Maple Mono"}
+normal = { family = "Maple Mono"}
 #normal = { family = "Input"}
-normal = { family = "Monaspace Xenon"}
+#normal = { family = "Monaspace Xenon"}
 #normal = { family = "Kode Mono"}
 #normal = { family = "Spline Sans Mono"}
 

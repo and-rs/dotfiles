@@ -228,17 +228,14 @@ fn open_link(url: &str) {
 }
 
 fn label(value: &str, style: &Style, theme: &Theme) -> Text {
-    let mut text = Text::new(value)
-        .font(&theme.font)
-        .size(design::typography::BODY_SIZE);
+    let mut text = theme.text(value);
     if style.bold {
         text = text.weight(Weight::Bold);
     }
-    text.color(if style.link.is_some() {
-        theme.accent
-    } else {
-        theme.fg
-    })
+    if style.link.is_some() {
+        text = text.color(theme.accent);
+    }
+    text
 }
 
 fn text_width(text: &Text) -> f32 {
