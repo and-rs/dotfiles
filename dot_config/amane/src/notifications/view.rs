@@ -15,12 +15,15 @@ use amane::{
 use super::{Entry, Notice, Notifications, Popup};
 use crate::{
     components::{
-        Button as UiButton, Variant, button::icon_glyph, reveal::Reveals,
-        scroll_area::anchored_scroll_area, timer_bar::timer_bar,
+        Button as UiButton, Variant,
+        button::icon_glyph,
+        reveal::{self, Reveals, Swap},
+        scroll_area::anchored_scroll_area,
+        timer_bar::timer_bar,
     },
     design::{self, notifications as layout, padding, spacing, typography},
     niri::Niri,
-    theme::{Theme, ThemeState},
+    theme::{Theme, ThemeState, faded},
 };
 
 const REPLY_FIELD: &str = "notification_reply";
@@ -28,6 +31,7 @@ const REPLY_FIELD: &str = "notification_reply";
 thread_local! {
     static POPUP_REVEAL: RefCell<Reveals<(Popup, Entry)>> = RefCell::default();
     static SIDEBAR_REVEAL: RefCell<Reveals<Option<u32>>> = RefCell::default();
+    static HISTORY_REVEALS: RefCell<HashMap<String, HashMap<u32, Swap<bool>>>> = RefCell::default();
 }
 
 pub fn bell(monitor: &str, theme: &Theme) -> Rectangle {
@@ -131,6 +135,51 @@ fn close_button(key: String, theme: &Theme, close: impl Fn() + 'static) -> Recta
             }
         })
         .build()
+}
+
+fn reply_editor(placeholder: &str, id: u32, theme: &Theme, editing: bool) -> Column {
+    let input = TextInput::new(REPLY_FIELD)
+        .placeholder(placeholder)
+        .size(typography::BODY_SIZE)
+        .color(theme.fg);
+    let field = Rectangle::new()
+        .width(Parent)
+        .height(height(&input) + layout::ACTION_PADDING * 2.0)
+        .padding(layout::ACTION_PADDING)
+        .fill(theme.surface3)
+        .radius(theme.radius.small);
+    let field = if editing {
+        field.child(
+            input
+                .focused()
+                .on_change(move |_| {
+                    // Amane can keep the focus callback until the next input takes focus.
+                    if Notifications::read().reply_to != Some(id) {
+                        TextInput::set_text(REPLY_FIELD, "");
+                    }
+                })
+                .on_submit(move |reply| {
+                    if !reply.trim().is_empty() {
+                        Notifications::write().reply(id, &reply, Instant::now());
+                        TextInput::set_text(REPLY_FIELD, "");
+                    }
+                }),
+        )
+    } else {
+        field.child(
+            theme
+                .text(placeholder)
+                .color(faded(theme.fg, 128))
+                .elide()
+                .max_lines(1),
+        )
+    };
+    Column::new(children![
+        field,
+        theme.text("Enter to send").color(theme.surface4)
+    ])
+    .width(Parent)
+    .gap(spacing::EXTRA_SMALL)
 }
 
 fn card(
@@ -276,27 +325,12 @@ fn card(
     }
     content.extend(action_rows(buttons, available).map(|row| Box::new(row) as Box<dyn Widget>));
     if replying && let Some(placeholder) = &notice.reply {
-        let input = TextInput::new(REPLY_FIELD)
-            .placeholder(placeholder)
-            .size(typography::BODY_SIZE)
-            .color(theme.fg)
-            .focused()
-            .on_submit(move |reply| {
-                if !reply.trim().is_empty() {
-                    Notifications::write().reply(id, &reply, Instant::now());
-                    TextInput::set_text(REPLY_FIELD, "");
-                }
-            });
-        content.push(Box::new(
-            Rectangle::new()
-                .width(Parent)
-                .height(height(&input) + layout::ACTION_PADDING * 2.0)
-                .padding(layout::ACTION_PADDING)
-                .fill(theme.surface3)
-                .radius(theme.radius.small)
-                .child(input),
-        ));
-        content.push(Box::new(theme.text("Enter to send").color(theme.surface4)));
+        content.push(Box::new(reply_editor(
+            placeholder,
+            id,
+            theme,
+            reveal::interactive(),
+        )));
     }
     if let Some((deadline, duration)) = timer {
         content.push(Box::new(timer_bar(available, deadline, duration, theme)));
@@ -317,7 +351,7 @@ fn card(
             },
         )
         .child(content);
-    if popup {
+    if popup && reveal::interactive() {
         return card.cursor(amane::Cursor::Pointer).on_click(move |button| {
             if button == Button::Left {
                 Notifications::write().hide_popup_from_ui(id, Instant::now());
@@ -363,14 +397,22 @@ pub fn popup(monitor: &Monitor) -> LayerWindow {
     };
     let theme = &ThemeState::read().theme;
     let Some(frame) = POPUP_REVEAL.with_borrow_mut(|reveal| {
-        reveal.frame(&monitor.name, displayed, theme.transition_duration())
+        reveal.frame_by_key(
+            &monitor.name,
+            displayed,
+            theme.transition_duration(),
+            |(popup, _)| popup.id,
+        )
     }) else {
         return popup_window(width, 0.0).visible(false);
     };
+    let _input = frame.with_input();
     let (popup, entry) = &frame.content;
     let timer = popup.deadline.zip(entry.notice.timeout);
-    let card = frame.surface(theme, card(entry, theme, width, true, timer, false, true));
-    frame.window(popup_window(width, height(&card))).child(card)
+    let card = card(entry, theme, width, true, timer, false, true);
+    frame
+        .window(popup_window(width, height(&card)))
+        .child(frame.surface(theme, card))
 }
 
 fn close_sidebar() {
@@ -453,37 +495,45 @@ fn history_geometry(
             .map(|entry| {
                 let offset = top;
                 let replying = reply_to == Some(entry.id);
-                let item_height = if entry.undo_until.is_some() {
-                    UNDO_ROW_HEIGHT
-                } else {
-                    let notice = Arc::downgrade(&entry.notice);
-                    let cached = cache.cards.get(&entry.id).filter(|measured| {
-                        measured.notice.ptr_eq(&notice)
-                            && measured.live == entry.live
-                            && measured.replying == replying
-                    });
-                    if let Some(measured) = cached {
-                        measured.height
-                    } else {
-                        let height = height(&history_card(entry, theme, width, replying, false));
-                        cache.cards.insert(
-                            entry.id,
-                            CardHeight {
-                                notice,
-                                live: entry.live,
-                                replying,
-                                height,
-                            },
-                        );
-                        height
-                    }
-                };
-                top += item_height + spacing::EXTRA_SMALL;
+                top += history_card_height(cache, entry, theme, width, replying)
+                    + spacing::EXTRA_SMALL;
                 (entry.id, offset)
             })
             .collect();
         ((top - spacing::EXTRA_SMALL).max(0.0), rows)
     })
+}
+
+fn history_card_height(
+    cache: &mut HistoryLayout,
+    entry: &Entry,
+    theme: &Theme,
+    width: f32,
+    replying: bool,
+) -> f32 {
+    if entry.undo_until.is_some() {
+        return UNDO_ROW_HEIGHT;
+    }
+    let notice = Arc::downgrade(&entry.notice);
+    if let Some(measured) = cache.cards.get(&entry.id).filter(|measured| {
+        measured.notice.ptr_eq(&notice)
+            && measured.live == entry.live
+            && measured.replying == replying
+    }) {
+        return measured.height;
+    }
+    let _input = reveal::without_input();
+    let height = height(&history_card(entry, theme, width, replying, false));
+    cache.cards.insert(
+        entry.id,
+        CardHeight {
+            notice,
+            live: entry.live,
+            replying,
+            height,
+        },
+    );
+    height
 }
 
 fn visible_rows(rows: &[(u32, f32)], offset: f32, viewport: f32) -> Range<usize> {
@@ -538,10 +588,12 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
         let Some(frame) = SIDEBAR_REVEAL.with_borrow_mut(|reveal| {
             reveal.frame(&monitor.name, replying, theme.transition_duration())
         }) else {
+            HISTORY_REVEALS.with_borrow_mut(|histories| histories.remove(&monitor.name));
             return sidebar_window(width, 0.0).visible(false);
         };
         (frame, state.entries.clone(), state.running)
     };
+    let _input = frame.with_input();
     let reply_to = frame.content;
     let inside = (width - padding::NORMAL * 2.0).max(0.0);
     let budget =
@@ -581,6 +633,20 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
         .iter()
         .filter(|entry| !entry.notice.transient)
         .collect();
+    let duration = frame.child_duration(theme.transition_duration());
+    let cards: Vec<_> = HISTORY_REVEALS.with_borrow_mut(|histories| {
+        let cards = histories.entry(monitor.name.clone()).or_default();
+        cards.retain(|id, _| entries.iter().any(|entry| entry.id == *id));
+        entries
+            .iter()
+            .map(|entry| {
+                cards
+                    .entry(entry.id)
+                    .or_default()
+                    .frame(entry.undo_until.is_some(), duration)
+            })
+            .collect()
+    });
     let list = if entries.is_empty() {
         let message = if running {
             "All clear"
@@ -617,14 +683,17 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
                             .height(rows[visible.start].1 - spacing::EXTRA_SMALL),
                     ));
                 }
-                for entry in &entries[visible] {
-                    widgets.push(Box::new(history_card(
-                        entry,
-                        theme,
-                        inside,
-                        reply_to == Some(entry.id),
-                        true,
-                    )));
+                for index in visible {
+                    let entry = entries[index];
+                    widgets.push(cards[index].render(theme, |_| {
+                        Box::new(history_card(
+                            entry,
+                            theme,
+                            inside,
+                            reply_to == Some(entry.id),
+                            true,
+                        ))
+                    }));
                 }
                 Column::new(widgets).width(Parent).gap(spacing::EXTRA_SMALL)
             },
@@ -786,5 +855,33 @@ mod tests {
         assert_eq!(visible_rows(&rows, 0.0, 560.0), 0..9);
         assert_eq!(visible_rows(&rows, 3500.0, 560.0), 49..59);
         assert_eq!(visible_rows(&rows, 6440.0, 560.0), 91..100);
+    }
+
+    #[test]
+    fn dismiss_immediately_uses_undo_height_and_preserves_the_scroll_anchor() {
+        let theme = theme();
+        let mut state = Notifications::default();
+        let now = Instant::now();
+        let duration = Duration::from_secs(60);
+        let mut notice = super::super::tests::notice("Message", None);
+        notice.reply = Some("Reply…".into());
+        let id = state.submit(0, notice, now);
+        let entry = state.entry(id).unwrap();
+        let (open_height, _) = history_geometry(&[entry], &theme, 400.0, Some(id));
+        let mut card = Swap::default();
+        card.frame(false, duration);
+
+        state.dismiss(id, now);
+        let entry = state.entry(id).unwrap();
+        let (undo_height, anchors) = history_geometry(&[entry], &theme, 400.0, None);
+        let undo = card
+            .frame(entry.undo_until.is_some(), duration)
+            .render(&theme, |_| {
+                Box::new(history_card(entry, &theme, 400.0, false, false))
+            });
+        assert!(undo_height < open_height);
+        assert_eq!(undo_height, UNDO_ROW_HEIGHT);
+        assert_eq!(undo.height(), Size::Fixed(undo_height));
+        assert_eq!(anchors, [(id, 0.0)]);
     }
 }

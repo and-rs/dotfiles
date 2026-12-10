@@ -202,8 +202,9 @@ fn details(state: &State, theme: &Theme, width: f32) -> Column {
     Column::new(content).width(Parent).gap(spacing::SMALL)
 }
 
-pub fn view(theme: &Theme, width: f32) -> Column {
-    content(&State::read(), theme, width)
+pub(in crate::control_center) fn snapshot(width: f32) -> impl Fn(&Theme) -> Column {
+    let state = State::read().clone();
+    move |theme| content(&state, theme, width)
 }
 
 fn content(state: &State, theme: &Theme, width: f32) -> Column {

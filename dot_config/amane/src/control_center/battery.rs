@@ -1,7 +1,7 @@
 mod indicator;
 mod view;
 
-pub(super) use view::view;
+pub(super) use view::snapshot;
 
 use std::{
     collections::HashMap,
@@ -34,7 +34,7 @@ struct Details {
     health: Option<f64>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Reading {
     Loading,
     Ready { battery: Battery, details: Details },
@@ -208,7 +208,7 @@ static REQUESTS: LazyLock<(SyncSender<String>, Mutex<Receiver<String>>)> = LazyL
     (sender, Mutex::new(receiver))
 });
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct ProfileState {
     active: String,
     available: Vec<String>,
@@ -224,6 +224,7 @@ impl ProfileState {
     }
 }
 
+#[derive(Clone)]
 struct Profiles {
     state: Option<Result<ProfileState, String>>,
     pending: Option<String>,

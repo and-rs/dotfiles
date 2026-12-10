@@ -20,7 +20,7 @@ use amane::{
 use crate::{
     components::reveal::Reveals,
     design::{self, duration, osd, spacing},
-    theme::ThemeState,
+    theme::{Theme, ThemeState},
 };
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
@@ -371,11 +371,20 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     };
     let theme = &ThemeState::read().theme;
     let Some(frame) = REVEAL.with_borrow_mut(|reveal| {
-        reveal.frame(&monitor.name, content, theme.transition_duration())
+        reveal.frame_by_key(
+            &monitor.name,
+            content,
+            theme.transition_duration(),
+            |&(kind, _, _)| kind,
+        )
     }) else {
         return window.visible(false);
     };
     let (kind, level, fraction) = frame.content;
+    window.child(frame.surface(theme, surface(kind, level, fraction, theme)))
+}
+
+fn surface(kind: Kind, level: Level, fraction: f32, theme: &Theme) -> Rectangle {
     let mut text = format!("{}: {:.0}%", kind.label(), level.percent);
     let mut foreground = theme.fg;
     let mut progress = theme.accent;
@@ -384,47 +393,42 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         foreground = theme.surface2;
         progress = foreground;
     }
-    window.child(
-        frame.surface(
-            theme,
-            Rectangle::new()
-                .width(Parent)
-                .height(Parent)
-                .fill(theme.surface1)
-                .border(design::BORDER_WIDTH, theme.surface4)
-                .radius(theme.radius.normal)
-                .padding(osd::PADDING)
-                .align_child(Center, Center)
-                .child(
-                    Column::new(children![
-                        Row::new(children![
-                            Text::new(kind.icon(level).to_string())
-                                .font(design::ICON_FONT)
-                                .size(design::ICON_SIZE)
-                                .color(foreground)
-                                .tight(),
-                            theme.body_text(text).color(foreground),
-                        ])
-                        .gap(spacing::SMALL)
-                        .align(Center),
+    Rectangle::new()
+        .width(Parent)
+        .height(Parent)
+        .fill(theme.surface1)
+        .border(design::BORDER_WIDTH, theme.surface4)
+        .radius(theme.radius.normal)
+        .padding(osd::PADDING)
+        .align_child(Center, Center)
+        .child(
+            Column::new(children![
+                Row::new(children![
+                    Text::new(kind.icon(level).to_string())
+                        .font(design::ICON_FONT)
+                        .size(design::ICON_SIZE)
+                        .color(foreground)
+                        .tight(),
+                    theme.body_text(text).color(foreground),
+                ])
+                .gap(spacing::SMALL)
+                .align(Center),
+                Rectangle::new()
+                    .width(osd::CONTENT_WIDTH)
+                    .height(spacing::SMALL)
+                    .fill(theme.bg)
+                    .radius(theme.radius.large)
+                    .align_child(Start, Start)
+                    .child(
                         Rectangle::new()
-                            .width(osd::CONTENT_WIDTH)
+                            .width(osd::CONTENT_WIDTH * fraction)
                             .height(spacing::SMALL)
-                            .fill(theme.bg)
+                            .fill(progress)
                             .radius(theme.radius.large)
-                            .align_child(Start, Start)
-                            .child(
-                                Rectangle::new()
-                                    .width(osd::CONTENT_WIDTH * fraction)
-                                    .height(spacing::SMALL)
-                                    .fill(progress)
-                                    .radius(theme.radius.large)
-                            ),
-                    ])
-                    .gap(spacing::SMALL),
-                ),
-        ),
-    )
+                    ),
+            ])
+            .gap(spacing::SMALL),
+        )
 }
 
 #[cfg(test)]

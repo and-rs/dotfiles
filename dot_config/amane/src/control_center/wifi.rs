@@ -5,7 +5,7 @@ mod network_manager;
 mod tests;
 mod view;
 
-pub(super) use view::view;
+pub(super) use view::snapshot;
 
 use std::{fs, thread, time::Duration};
 
@@ -17,7 +17,7 @@ use backend::{Adapter, Backend, Error, Snapshot, Wired};
 use super::{dbus, ui::icon};
 use crate::{design::indicator as tokens, theme::Theme};
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct State {
     wifi: Snapshot,
     wired: Wired,

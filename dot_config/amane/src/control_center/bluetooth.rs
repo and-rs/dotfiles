@@ -25,7 +25,7 @@ use crate::{
 };
 use backend::{Action, BLUEZ, Error, Reading, Snapshot, apply_action, discovery, read, snapshot};
 
-pub(super) use view::view;
+pub(super) use view::view_snapshot;
 
 const REFRESH: Duration = Duration::from_secs(2);
 const SCAN_TIME: Duration = Duration::from_secs(15);
@@ -43,6 +43,7 @@ enum Request {
     Scan,
 }
 
+#[derive(Clone)]
 struct State {
     reading: Reading,
     pending: Option<Action>,

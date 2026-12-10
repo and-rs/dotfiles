@@ -151,9 +151,14 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         return window.visible(false);
     };
     let name = monitor.name.clone();
-    let panel = panel::view(monitor, frame.content, theme, move |tab| {
-        ControlCenter::write().open(&name, tab);
-    });
+    let _input = frame.with_input();
+    let panel = panel::view(
+        monitor,
+        frame.content,
+        theme,
+        frame.child_duration(theme.transition_duration()),
+        move |tab| ControlCenter::write().open(&name, tab),
+    );
     frame
         .window(window)
         .on_key(|key| {

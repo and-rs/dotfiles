@@ -192,19 +192,26 @@ impl<'a> Button<'a> {
     }
 
     pub fn build(self) -> Rectangle {
-        let state = mounted(self.key.clone(), self.selected);
-        if self.disabled {
-            state.pointer.set(Interaction::default());
-        }
-        let selection = state
-            .selection
-            .borrow_mut()
-            .advance(self.selected, self.theme.transition_duration());
+        let mounted = super::reveal::interactive().then(|| {
+            let state = mounted(self.key.clone(), self.selected);
+            if self.disabled {
+                state.pointer.set(Interaction::default());
+            }
+            let selection = state
+                .selection
+                .borrow_mut()
+                .advance(self.selected, self.theme.transition_duration());
+            (state, selection)
+        });
+        let (pointer, progress) = mounted.as_ref().map_or(
+            (Interaction::default(), f32::from(self.selected)),
+            |(state, selection)| (state.pointer.get(), selection.progress),
+        );
         let Appearance {
             fill,
             foreground,
             border,
-        } = self.appearance(state.pointer.get(), selection.progress);
+        } = self.appearance(pointer, progress);
         let horizontal_padding = self.padding.left + self.padding.right;
         let content = self.content.unwrap_or_else(|| {
             let icon = |glyph| icon_glyph(glyph, foreground, design::ICON_SIZE);
@@ -251,6 +258,9 @@ impl<'a> Button<'a> {
             .clip()
             .align_child(Center, Center)
             .child(Row::new(vec![content]).align(Center));
+        let Some((state, selection)) = mounted else {
+            return surface;
+        };
         if self.disabled {
             // Consume clicks and keep the mounted animation state alive.
             surface = surface.cursor(Cursor::Default).on_click(move |_| {

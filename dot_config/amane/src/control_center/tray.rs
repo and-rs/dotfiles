@@ -28,7 +28,7 @@ use items::{Id, Item};
 use menu::Menu;
 use watcher::Host;
 
-pub(super) use view::view;
+pub(super) use view::{PageReveal, snapshot};
 
 const REFRESH: Duration = Duration::from_secs(2);
 const MENU_REFRESH: Duration = Duration::from_millis(500);
@@ -39,6 +39,7 @@ static REQUESTS: LazyLock<(SyncSender<Request>, Mutex<Receiver<Request>>)> = Laz
     (tx, Mutex::new(rx))
 });
 
+#[derive(Clone)]
 struct State {
     items: Vec<Item>,
     menu: Option<Menu>,

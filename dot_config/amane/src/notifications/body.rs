@@ -276,7 +276,9 @@ impl Piece<'_> {
         } else {
             content = content.align_child(Start, Center).child(text);
         }
-        if let Some(url) = self.style.link.clone() {
+        if crate::components::reveal::interactive()
+            && let Some(url) = self.style.link.clone()
+        {
             content = content.cursor(Cursor::Pointer).on_click(move |button| {
                 if button == Button::Left {
                     open_link(&url);

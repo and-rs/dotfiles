@@ -306,10 +306,10 @@ fn detail_content(
     Column::new(content).width(Parent).gap(spacing::EXTRA_SMALL)
 }
 
-pub fn view(theme: &Theme, width: f32) -> Column {
-    let status = Status::read();
-    let profiles = Profiles::read();
-    content(&status.reading, &profiles, theme, width)
+pub(in crate::control_center) fn snapshot(width: f32) -> impl Fn(&Theme) -> Column {
+    let reading = Status::read().reading.clone();
+    let profiles = Profiles::read().clone();
+    move |theme| content(&reading, &profiles, theme, width)
 }
 
 fn content(reading: &Reading, profiles: &Profiles, theme: &Theme, width: f32) -> Column {

@@ -300,8 +300,12 @@ fn device_list(state: &State, theme: &Theme, width: f32) -> Column {
     Column::new(content).width(Parent).gap(spacing::SMALL)
 }
 
-pub fn view(theme: &Theme, width: f32, height: f32) -> Column {
-    content(&State::read(), theme, width, height)
+pub(in crate::control_center) fn view_snapshot(
+    width: f32,
+    height: f32,
+) -> impl Fn(&Theme) -> Column {
+    let state = State::read().clone();
+    move |theme| content(&state, theme, width, height)
 }
 
 fn content(state: &State, theme: &Theme, width: f32, height: f32) -> Column {

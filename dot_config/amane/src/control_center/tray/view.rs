@@ -1,15 +1,20 @@
+use std::time::Duration;
+
 use amane::{
     Button, Center, Column, Image, Parent, Rectangle, Row, Service, Size, Widget, children,
 };
 
 use super::{
     Command, State,
-    items::{Action, Item},
+    items::{Action, Id, Item},
     menu::{Entry, Menu},
     request,
 };
 use crate::{
-    components::{Button as UiButton, Variant},
+    components::{
+        Button as UiButton, Variant,
+        reveal::{self, Swap},
+    },
     control_center::ui,
     design::{self, control_center as layout, padding, spacing, typography},
     theme::Theme,
@@ -85,8 +90,9 @@ fn item_row(item: &Item, theme: &Theme, width: f32) -> Rectangle {
         ));
     }
     let labels = Column::new(labels).width(Parent).gap(spacing::TINY);
-    let row = Row::new(children![
-        item_icon(item, theme).on_scroll({
+    let mut icon = item_icon(item, theme);
+    if reveal::interactive() {
+        icon = icon.on_scroll({
             let id = item.id.clone();
             move |scroll| {
                 let (delta, horizontal) = scroll_delta(scroll.x, scroll.y);
@@ -97,12 +103,12 @@ fn item_row(item: &Item, theme: &Theme, width: f32) -> Rectangle {
                     ));
                 }
             }
-        }),
-        labels,
-    ])
-    .width(Parent)
-    .align(Center)
-    .gap(spacing::SMALL);
+        });
+    }
+    let row = Row::new(children![icon, labels])
+        .width(Parent)
+        .align(Center)
+        .gap(spacing::SMALL);
     let id = item.id.clone();
     UiButton::new(format!("tray:{:?}", item.id), "", theme)
         .variant(Variant::Secondary)
@@ -234,8 +240,23 @@ fn list(state: &State, theme: &Theme, width: f32) -> Column {
     Column::new(content).width(Parent).gap(spacing::EXTRA_SMALL)
 }
 
-pub fn view(theme: &Theme, width: f32, budget: f32) -> Column {
-    content(&State::read(), theme, width, budget)
+#[derive(Default)]
+pub(in crate::control_center) struct PageReveal(Swap<Option<(Id, Vec<i32>)>>);
+
+pub(in crate::control_center) fn snapshot(
+    width: f32,
+    budget: f32,
+) -> impl Fn(&Theme, &mut PageReveal, Duration) -> Box<dyn Widget> {
+    let state = State::read().clone();
+    move |theme, page, duration| {
+        let key = state
+            .menu
+            .as_ref()
+            .map(|menu| (menu.item.id.clone(), menu.stack.clone()));
+        page.0
+            .frame(key, duration)
+            .render(theme, |_| Box::new(content(&state, theme, width, budget)))
+    }
 }
 
 fn content(state: &State, theme: &Theme, width: f32, budget: f32) -> Column {

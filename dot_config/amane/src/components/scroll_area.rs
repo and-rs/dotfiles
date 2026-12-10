@@ -166,7 +166,8 @@ fn viewport<W: Widget + 'static>(
                 )
             })
     };
-    if changed {
+    let interactive = super::reveal::interactive();
+    if changed && interactive {
         let mut scrolls = Scrolls::write();
         if let Some(motion) = scrolls.0.get_mut(id) {
             motion.reanchor(&rows, maximum, now);
@@ -174,11 +175,11 @@ fn viewport<W: Widget + 'static>(
             target = motion.target;
         }
     }
-    if offset != target {
+    if offset != target && interactive {
         amane::request_frame();
     }
     let child = build(offset);
-    Rectangle::new()
+    let surface = Rectangle::new()
         .width(width)
         .height(height)
         .clip()
@@ -190,25 +191,28 @@ fn viewport<W: Widget + 'static>(
             bottom: 0.0,
             left: 0.0,
         })
-        .on_scroll(move |scroll| {
-            if !scroll.y.is_finite() || scroll.y == 0.0 {
-                return;
-            }
-            let now = Instant::now();
-            let mut state = Scrolls::write();
-            let motion = state
-                .0
-                .entry(id)
-                .or_insert_with(|| Motion::new(&context, now));
-            if motion.context != context {
-                *motion = Motion::new(&context, now);
-            }
-            if motion.rows != rows {
-                motion.reanchor(&rows, maximum, now);
-            }
-            scroll_by(motion, scroll.y, maximum, now);
-        })
-        .child(child)
+        .child(child);
+    if !interactive {
+        return surface;
+    }
+    surface.on_scroll(move |scroll| {
+        if !scroll.y.is_finite() || scroll.y == 0.0 {
+            return;
+        }
+        let now = Instant::now();
+        let mut state = Scrolls::write();
+        let motion = state
+            .0
+            .entry(id)
+            .or_insert_with(|| Motion::new(&context, now));
+        if motion.context != context {
+            *motion = Motion::new(&context, now);
+        }
+        if motion.rows != rows {
+            motion.reanchor(&rows, maximum, now);
+        }
+        scroll_by(motion, scroll.y, maximum, now);
+    })
 }
 
 #[cfg(test)]

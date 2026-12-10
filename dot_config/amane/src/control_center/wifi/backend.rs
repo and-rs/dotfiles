@@ -11,7 +11,7 @@ pub(super) struct Adapter {
     pub address: Option<String>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Wired {
     pub connected: bool,
     pub link: Option<(Adapter, Option<u32>)>,
@@ -51,7 +51,7 @@ impl Snapshot {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Error {
     Unavailable,
     PermissionDenied(String),
