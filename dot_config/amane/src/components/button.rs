@@ -48,6 +48,35 @@ thread_local! {
     static MOUNTED: RefCell<HashMap<String, Weak<Mounted>>> = RefCell::default();
 }
 
+pub fn track_hover(root: Rectangle) -> Rectangle {
+    root.on_hover(|inside| {
+        if !inside {
+            clear_hover(None);
+        }
+    })
+}
+
+fn set_hovered(state: &Rc<Mounted>, inside: bool) {
+    if inside {
+        clear_hover(Some(state));
+        let mut value = state.pointer.get();
+        value.hovered = true;
+        state.pointer.set(value);
+    } else {
+        state.pointer.set(Interaction::default());
+    }
+}
+
+fn clear_hover(except: Option<&Rc<Mounted>>) {
+    MOUNTED.with_borrow(|states| {
+        for state in states.values().filter_map(Weak::upgrade) {
+            if !except.is_some_and(|keep| Rc::ptr_eq(&state, keep)) {
+                state.pointer.set(Interaction::default());
+            }
+        }
+    });
+}
+
 fn mounted(key: String, selected: bool) -> Rc<Mounted> {
     MOUNTED.with_borrow_mut(|states| {
         states.retain(|_, state| state.strong_count() > 0);
@@ -248,7 +277,7 @@ impl<'a> Button<'a> {
             Size::Fixed(width) => Size::Fixed(width + horizontal_padding),
             Size::Parent => Parent,
         });
-        let mut surface = Rectangle::new()
+        let surface = Rectangle::new()
             .width(width)
             .height(self.height)
             .padding(self.padding)
@@ -261,6 +290,9 @@ impl<'a> Button<'a> {
         let Some((state, selection)) = mounted else {
             return surface;
         };
+        // Attach pointer handlers to the outer rectangle so selection transitions
+        // do not shift this button's target index in Amane's pointer state.
+        let mut surface = selection.over(self.theme, surface);
         if self.disabled {
             // Consume clicks and keep the mounted animation state alive.
             surface = surface.cursor(Cursor::Default).on_click(move |_| {
@@ -271,14 +303,7 @@ impl<'a> Button<'a> {
             let press = state.clone();
             surface = surface
                 .cursor(Cursor::Pointer)
-                .on_hover(move |inside| {
-                    let mut value = hover.pointer.get();
-                    value.hovered = inside;
-                    if !inside {
-                        value.pressed = false;
-                    }
-                    hover.pointer.set(value);
-                })
+                .on_hover(move |inside| set_hovered(&hover, inside))
                 .on_drag(move |_| {
                     let mut value = press.pointer.get();
                     value.pressed = value.hovered;
@@ -293,7 +318,7 @@ impl<'a> Button<'a> {
                     }
                 });
         }
-        selection.over(self.theme, surface)
+        surface
     }
 
     fn appearance(&self, interaction: Interaction, progress: f32) -> Appearance {
@@ -583,5 +608,25 @@ mod tests {
             .build();
         assert!(!state.pointer.get().hovered);
         assert!(!state.pointer.get().pressed);
+    }
+
+    #[test]
+    fn hovering_another_button_or_clearing_hover_resets_previous_state() {
+        let first = mounted("hover_first".into(), false);
+        let second = mounted("hover_second".into(), false);
+
+        set_hovered(&first, true);
+        first.pointer.set(Interaction {
+            hovered: true,
+            pressed: true,
+        });
+        set_hovered(&second, true);
+        assert!(!first.pointer.get().hovered);
+        assert!(!first.pointer.get().pressed);
+        assert!(second.pointer.get().hovered);
+
+        clear_hover(None);
+        assert!(!second.pointer.get().hovered);
+        assert!(!second.pointer.get().pressed);
     }
 }

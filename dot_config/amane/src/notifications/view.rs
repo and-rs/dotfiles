@@ -412,7 +412,9 @@ pub fn popup(monitor: &Monitor) -> LayerWindow {
     let card = card(entry, theme, width, true, timer, false, true);
     frame
         .window(popup_window(width, height(&card)))
-        .child(frame.surface(theme, card))
+        .child(crate::components::button::track_hover(
+            frame.surface(theme, card),
+        ))
 }
 
 fn close_sidebar() {
@@ -710,7 +712,7 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
                 close_sidebar();
             }
         })
-        .child(
+        .child(crate::components::button::track_hover(
             frame.surface(
                 theme,
                 Rectangle::new()
@@ -722,7 +724,7 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
                     .border(design::BORDER_WIDTH, theme.surface4)
                     .child(content),
             ),
-        )
+        ))
 }
 
 #[cfg(test)]

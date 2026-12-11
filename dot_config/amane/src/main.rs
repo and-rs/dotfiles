@@ -116,7 +116,7 @@ fn bar(monitor: &Monitor) -> LayerWindow {
         (monitor.width as f32 - fixed_width - panel_padding.left - panel_padding.right - 4.0 * gap)
             .max(0.0);
 
-    window.child(
+    window.child(components::button::track_hover(
         Rectangle::new()
             .width(Parent)
             .height(Parent)
@@ -135,5 +135,5 @@ fn bar(monitor: &Monitor) -> LayerWindow {
                 .align(Center)
                 .gap(gap),
             ),
-    )
+    ))
 }

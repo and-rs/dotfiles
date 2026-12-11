@@ -169,7 +169,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                 }
             }
         })
-        .child(
+        .child(crate::components::button::track_hover(
             Rectangle::new()
                 .width(Parent)
                 .height(Parent)
@@ -182,7 +182,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                 .align_child(End, Start)
                 .on_click(|_| ControlCenter::write().close())
                 .child(frame.surface(theme, panel)),
-        )
+        ))
 }
 
 #[cfg(test)]
