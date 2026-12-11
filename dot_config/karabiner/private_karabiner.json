@@ -1,0 +1,98 @@
+{
+    "profiles": [
+        {
+            "name": "Default profile",
+            "selected": true,
+            "simple_modifications": [
+                {
+                    "from": { "key_code": "caps_lock" },
+                    "to": [{ "key_code": "left_control" }]
+                }
+            ],
+            "virtual_hid_keyboard": { "keyboard_type_v2": "ansi" },
+            "complex_modifications": {
+                "rules": [
+                    {
+                        "description": "Remap cmd+i to cmd+shift+a specifically for Helium",
+                        "manipulators": [
+                            {
+                                "type": "basic",
+                                "conditions": [
+                                    {
+                                        "type": "frontmost_application_if",
+                                        "bundle_identifiers": ["^net\\.imput\\.helium$"]
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "i",
+                                    "modifiers": { "mandatory": ["command"], "optional": ["caps_lock"] }
+                                },
+                                "to": [{ "key_code": "f5", "modifiers": ["control"] }]
+                            }
+                        ]
+                    },
+                    {
+                        "description": "Yabai: focus adjacent windows in the stack and send windows to native desktops",
+                        "manipulators": [
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "h", "modifiers": { "mandatory": ["command"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m window --focus stack.prev" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "l", "modifiers": { "mandatory": ["command"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m window --focus stack.next" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "1", "modifiers": { "mandatory": ["command", "shift"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m window --space 1" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "2", "modifiers": { "mandatory": ["command", "shift"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m window --space 2" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "3", "modifiers": { "mandatory": ["command", "shift"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m window --space 3" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "4", "modifiers": { "mandatory": ["command", "shift"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m window --space 4" }]
+                            }
+                        ]
+                    },
+                    {
+                        "description": "Yabai: Command+1–4 switches native desktops",
+                        "manipulators": [
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "1", "modifiers": { "mandatory": ["command"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m space --focus 1" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "2", "modifiers": { "mandatory": ["command"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m space --focus 2" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "3", "modifiers": { "mandatory": ["command"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m space --focus 3" }]
+                            },
+                            {
+                                "type": "basic",
+                                "from": { "key_code": "4", "modifiers": { "mandatory": ["command"] } },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" yabai -m space --focus 4" }]
+                            }
+                        ]
+                    }
+                ]
+            }
+        }
+    ]
+}
