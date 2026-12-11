@@ -31,7 +31,6 @@ normal = { family = "Maple Mono"}
 [window]
 title = "Terminalino"
 dynamic_padding = true
-opacity = 0.86
 
 [window.padding]
 x = 0

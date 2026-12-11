@@ -1,12 +1,12 @@
-theme = "mfd-lumon"
+theme = "tokyo-night-day"
 
 [amane]
-# underwater, white_noise, interleaved_gradient, bayer, soft_value
-transition_effect = "soft_value"
+# underwater, grain, soft_value
+transition_effect = "grain"
 # Underwater takes 3x the base duration. 0 makes transitions instant.
 transition_duration_ms = 250
 # Overlay strength from 0.0 (off) to 1.0.
-transition_opacity = 0.2
+transition_opacity = 0.8
 
 [fonts]
 ui = "Inter"

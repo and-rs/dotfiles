@@ -1,13 +1,3 @@
-fn interleaved_gradient(cell: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(cell, vec2<f32>(0.06711056, 0.00583715))));
-}
-
-const BAYER = array<u32, 16>(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-
-fn bayer(cell: vec2<u32>) -> f32 {
-    return (f32(BAYER[(cell.y & 3u) * 4u + (cell.x & 3u)]) + 0.5) / 16.0;
-}
-
 fn white_noise(cell: vec2<f32>) -> f32 {
     let p = fract(cell.xyx * 0.1031);
     let mixed = p + dot(p, p.yzx + 33.33);
@@ -98,22 +88,29 @@ fn main(input: Corner) -> @location(0) vec4<f32> {
     }
 
     let noise_offset = values[2].yz;
-    let cell = floor(point / 2.0) + noise_offset;
-    var threshold = 0.0;
-
-    switch effect {
-        case 0u: { threshold = white_noise(cell); }
-        case 1u: { threshold = interleaved_gradient(cell); }
-        case 2u: { threshold = bayer(vec2<u32>(cell)); }
-        case 3u: {
-            let cell_size = values[2].x;
-            let noise = simplex_noise(point / cell_size + noise_offset);
-            // Spread the thresholds so the pattern changes throughout the sweep.
-            threshold = smoothstep(-0.62, 0.62, noise);
-        }
-        default: {}
-    }
     let sweep = progress * 1.24;
+    if effect == 0u {
+        // Use one grain per framebuffer pixel, even on high-DPI outputs.
+        let cell = floor(input.position.xy) + noise_offset;
+        let grain = white_noise(cell);
+        let threshold = mix(grain, input.uv.y, 0.45);
+        let age = sweep - threshold;
+        let blend = smoothstep(0.0, 0.02, age);
+        let trail = 1.0 - smoothstep(0.28, 0.55, age);
+        let glint = 0.75 * (1.0 - smoothstep(0.02, 0.12, age));
+        // Change which grains catch the light without moving the dissolve pattern.
+        let shimmer_step = floor(progress * 8.0);
+        let sparkle = white_noise(cell + (shimmer_step + 1.0) * vec2<f32>(17.0, 43.0));
+        let shimmer = mix(0.42, 1.0, smoothstep(0.22, 0.65, sparkle));
+        let flash = 0.8 * smoothstep(0.88, 0.98, sparkle);
+        let color = mix(accent.rgb, vec3<f32>(1.0), max(glint, flash));
+        return vec4<f32>(color, opacity * blend * trail * shimmer);
+    }
+
+    let cell_size = values[2].x;
+    let noise = simplex_noise(point / cell_size + noise_offset);
+    // Spread the thresholds so the pattern changes throughout the sweep.
+    let threshold = smoothstep(-0.62, 0.62, noise);
     let blend = smoothstep(threshold, threshold + 0.24, sweep);
     let trail = 1.0 - smoothstep(threshold + 0.17, threshold + 0.42, sweep);
     return vec4<f32>(accent.rgb, opacity * blend * trail);

@@ -48,9 +48,8 @@ pub struct Theme {
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum TransitionEffect {
-    WhiteNoise = 0,
-    InterleavedGradient = 1,
-    Bayer = 2,
+    #[serde(alias = "white_noise", alias = "interleaved_gradient", alias = "bayer")]
+    Grain = 0,
     SoftValue = 3,
     #[default]
     Underwater = 4,
@@ -248,12 +247,10 @@ mod tests {
         let with_effect = |effect| format!("{{\"transition_effect\":\"{effect}\",{}", &VALID[1..]);
         for (name, effect) in [
             ("underwater", TransitionEffect::Underwater),
-            ("white_noise", TransitionEffect::WhiteNoise),
-            (
-                "interleaved_gradient",
-                TransitionEffect::InterleavedGradient,
-            ),
-            ("bayer", TransitionEffect::Bayer),
+            ("grain", TransitionEffect::Grain),
+            ("white_noise", TransitionEffect::Grain),
+            ("interleaved_gradient", TransitionEffect::Grain),
+            ("bayer", TransitionEffect::Grain),
             ("soft_value", TransitionEffect::SoftValue),
         ] {
             assert_eq!(
