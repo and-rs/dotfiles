@@ -11,20 +11,30 @@ $env.PATH ++= [
   $"($env.HOME)/.config/nushell/execs"
   $"($env.HOME)/.config/nushell/forgit/helpers"
 ]
+let bob_bin = if $nu.os-info.name == "macos" {
+  $env.HOME | path join "Library" "Application Support" "bob" "nvim-bin"
+} else {
+  $env.HOME | path join ".local" "share" "bob" "nvim-bin"
+}
 $env.PATH = (
   $env.PATH
-  | prepend ($env.HOME | path join ".local" "share" "bob" "nvim-bin")
+  | prepend $bob_bin
   | uniq
 )
 
 export-env {
   # Bob owns the active Neovim version through `bob use`.
   let editor = (which nvim | get -o 0.path | default "vim")
+  let command = if $nu.os-info.name == "macos" {
+    $editor | path basename
+  } else {
+    $editor
+  }
   $env.config.buffer_editor = [$editor]
-  $env.EDITOR = $editor
-  $env.VISUAL = $editor
-  $env.SUDO_EDITOR = $editor
-  $env.MANPAGER = $"($editor) +Man!"
+  $env.EDITOR = $command
+  $env.VISUAL = $command
+  $env.SUDO_EDITOR = $command
+  $env.MANPAGER = $"($command) +Man!"
 }
 
 source settings/gh.nu
@@ -68,7 +78,13 @@ export-env {
 }
 
 # NT=1 skips tmux auto-start for this launch.
-if $nu.is-interactive and ($env.NT? != "1") and ($env.TMUX? | default "" | is-empty) and (not (which tmux | is-empty)) {
+if (
+  $nu.is-interactive
+  and ($env.NT? != "1")
+  and ($env.TMUX? | default "" | is-empty)
+  and ($env.ZELLIJ? | default "" | is-empty)
+  and (which tmux | is-not-empty)
+) {
   exec tmux -u new -s alpha -A -D
 }
 

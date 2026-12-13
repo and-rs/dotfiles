@@ -1,4 +1,5 @@
 .git
+commit_message_model
 
 # hide local git identity
 **/.gitconfig.local

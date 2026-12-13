@@ -1,4 +1,4 @@
-const MODEL_PATH: path = ("~/.config/opencode/commit-message-model" | path expand)
+const MODEL_PATH: path = ("~/.config/opencode/commit_message_model" | path expand)
 
 export def --wrapped main [...args] {
   opencode ...$args

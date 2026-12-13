@@ -10,7 +10,6 @@ alias gc = git commit
 alias gl = git log --oneline -n 10
 alias gs = git status
 alias gss = git diff --cached --name-only
-alias loadenv = open .env | from toml | load-env
 def gb-prune [] {
 	let branches = (
     git branch --merged main | lines | each {|r|
