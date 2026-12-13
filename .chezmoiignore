@@ -1,16 +1,28 @@
+**/node_modules
+wallpapers
+utils
+
 AGENTS.md
 README.md
-phrases.md
-todo.md
-justfile
 nufmt.nuon
 .gitignore
-utils
+justfile
 .config/rofi/native
-wallpapers
-**/node_modules
+.config/zellij/native
 .config/amane/target
 .config/opencode/opencode.json
+
+# Karabiner-Elements owns its own state here
+.config/karabiner/assets
+.config/karabiner/automatic_backups
+
+# app-owned state, caches, and separately managed configs
+.config/yazi/plugins
+.config/nushell/history.sqlite3
+.config/nushell/history.sqlite3-shm
+.config/nushell/history.sqlite3-wal
+.config/nushell/history.txt
+.config/nushell/zoxide.nu
 
 {{ if ne (output "sh" "-c" `if gh auth token --hostname github.com --user pjbauti2_amadeus >/dev/null 2>&1; then printf available; else printf unavailable; fi`) "available" }}
 .gitconfig_work
