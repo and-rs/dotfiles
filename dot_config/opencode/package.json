@@ -6,7 +6,7 @@
     "lint": "biome check .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "knip": "knip",
-    "check": "biome ci . && tsc -p tsconfig.json --noEmit && knip && bun test && bun -e 'JSON.parse(await Bun.file(\"cli.json.tmpl\").text())'"
+    "check": "biome ci . && tsc -p tsconfig.json --noEmit && knip && bun test"
   },
   "dependencies": {
     "@opencode/plugin": "2.0.22",

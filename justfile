@@ -32,6 +32,12 @@ status:
   chezmoi --source "{{ justfile_directory() }}" status
 
 opencode-check:
+  for os in [darwin linux] { \
+    let data = {chezmoi: {os: $os}} | to json --raw; \
+    open --raw dot_config/opencode/private_cli.json.tmpl \
+      | chezmoi --source "{{ justfile_directory() }}" execute-template --override-data $data \
+      | from json | ignore \
+  }
   bun run --cwd dot_config/opencode check
 
 opencode-setup: apply

@@ -1,3 +1,7 @@
+{{- $modifier := "super" -}}
+{{- if eq .chezmoi.os "linux" -}}
+  {{- $modifier = "alt" -}}
+{{- end -}}
 {
   "$schema": "https://opencode.ai/v2/cli.json",
   "theme": {
@@ -11,12 +15,13 @@
     "{{ .chezmoi.homeDir }}/.config/opencode/cli_plugins/session_epilogue"
   ],
   "keybinds": {
+    "leader": "ctrl+y",
     "app.exit": "none",
-    "command.palette.show": "alt+p",
+    "command.palette.show": "{{ $modifier }}+p",
 
     "prompt.editor": "ctrl+o",
     "open.menu": "none",
-    "agent.cycle": "alt+m",
+    "agent.cycle": "{{ $modifier }}+m",
 
     "diff.page.up": "none",
     "diff.page.down": "none",
@@ -26,15 +31,15 @@
     "agent.cycle.reverse": "none",
     "session.messages_last_user": "none",
 
-    "session.half.page.up": "ctrl+alt+u",
-    "session.half.page.down": "ctrl+alt+d",
+    "session.half.page.up": "ctrl+{{ $modifier }}+u",
+    "session.half.page.down": "ctrl+{{ $modifier }}+d",
     "session.last": "ctrl+g",
     "session.list": "ctrl+s",
 
     "input.move.up": "ctrl+p",
     "input.move.down": "ctrl+n",
-    "input.undo": "ctrl+z,ctrl+-",
-    "input.redo": "ctrl+shift+z,ctrl+.",
+    "input.undo": "ctrl+z",
+    "input.redo": "ctrl+shift+z",
     "prompt.history.previous": "ctrl+p",
     "prompt.history.next": "ctrl+n"
   },

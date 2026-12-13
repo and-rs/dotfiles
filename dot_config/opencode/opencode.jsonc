@@ -1,6 +1,11 @@
 {
   "$schema": "https://opencode.ai/config.json",
 
+  // Trigger auto-compaction once the conversation reaches 30% of the model window.
+  "compaction": {
+    "buffer": "70%"
+  },
+
   "permissions": [
     { "action": "read", "resource": "*", "effect": "allow" },
     { "action": "read", "resource": ".env", "effect": "deny" },

@@ -16,3 +16,4 @@
 - Preserve `xremap-niri` for compatibility with another machine's setup.
 - Yazi plugin names must use kebab-case; preserve names such as `smart-enter.yazi`.
 - Use cyan, lowercase `<key: action>` labels separated by two spaces for fzf keybinding hints. Use a top-bordered footer (`--footer-border=top`) for stacked previews, and a bottom-bordered header (`--header-border=bottom`, `--color=header:6`) for side-by-side previews.
+- Change the `plugins/go_concise/index.ts` prompt only if live A/B tests with the same inputs show shorter default replies on each OpenCode Go model (HY4, Qwen4 Max, and MiMo 2.6 Pro) while preserving requested detail and formats.
