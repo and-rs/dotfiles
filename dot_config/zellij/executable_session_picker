@@ -331,7 +331,7 @@ def run_picker [] {
         ^$nu.current-exe -n $env.CURRENT_FILE list
         | fzf
           -d '\t'
-          --nth=1,2
+          --nth=2
           --ansi
           --cycle
           --reverse
