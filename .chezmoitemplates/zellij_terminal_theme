@@ -1,0 +1,12 @@
+{{- $palette := . -}}
+theme {
+        foreground {{ $palette.fg | quote }}
+        background {{ $palette.bg | quote }}
+        cursor {{ $palette.cursor | quote }}
+        black {{ $palette.black | quote }}
+        bright_black {{ $palette.bright_black | quote }}
+        {{- range $color := list "red" "green" "yellow" "blue" "magenta" "cyan" "white" }}
+        {{ $color }} {{ index $palette $color | quote }}
+        bright_{{ $color }} {{ index $palette $color | quote }}
+        {{- end }}
+    }

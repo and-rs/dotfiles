@@ -1,0 +1,10 @@
+{{- $bar := joinPath .chezmoi.homeDir ".config/zellij/plugins/bin/bar.wasm" -}}
+layout {
+    pane
+    pane size=1 borderless=true {
+        plugin location={{ printf "file:%s" $bar | quote }} {
+            user {{ .chezmoi.username | quote }}
+            host {{ .chezmoi.hostname | quote }}
+        }
+    }
+}

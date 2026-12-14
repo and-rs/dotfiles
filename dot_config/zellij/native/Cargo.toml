@@ -1,0 +1,12 @@
+[package]
+name = "dotfiles_zellij_plugins"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+zellij-tile = "=0.46.1"
+
+[profile.release]
+opt-level = "s"
+strip = true

@@ -1,0 +1,56 @@
+{{- $palette := . -}}
+themes {
+    dotfiles {
+        {{- range $group := list
+          (dict "components" (list "text_unselected" "table_cell_unselected" "list_unselected") "base" $palette.fg "bg" $palette.bg)
+          (dict "components" (list "table_cell_selected" "list_selected") "base" $palette.surface5 "bg" $palette.selection)
+          (dict "components" (list "ribbon_unselected") "base" $palette.surface5 "bg" $palette.surface1)
+          (dict "components" (list "ribbon_hover") "base" $palette.surface5 "bg" $palette.surface2)
+          (dict "components" (list "table_title" "frame_selected") "base" $palette.fg "bg" $palette.bg)
+          (dict "components" (list "frame_unselected") "base" $palette.bright_black "bg" $palette.bg)
+          (dict "components" (list "frame_highlight") "base" $palette.cyan "bg" $palette.bg)
+          (dict "components" (list "exit_code_success") "base" $palette.green "bg" $palette.bg)
+          (dict "components" (list "exit_code_error") "base" $palette.red "bg" $palette.bg)
+        }}
+        {{- range $group.components }}
+        {{ . }} {
+            base {{ $group.base | quote }}
+            background {{ $group.bg | quote }}
+            emphasis_0 {{ $palette.surface5 | quote }}
+            emphasis_1 {{ $palette.cyan | quote }}
+            emphasis_2 {{ $palette.green | quote }}
+            emphasis_3 {{ $palette.red | quote }}
+        }
+        {{- end }}
+        {{- end }}
+        text_selected {
+            base {{ $palette.cursor_text | quote }}
+            background {{ $palette.cursor | quote }}
+            // The compact bar uses this emphasis as the mode badge fill.
+            emphasis_0 {{ $palette.selection | quote }}
+            emphasis_1 {{ $palette.cursor_text | quote }}
+            emphasis_2 {{ $palette.cursor_text | quote }}
+            emphasis_3 {{ $palette.cursor_text | quote }}
+        }
+        ribbon_selected {
+            base {{ $palette.cursor_text | quote }}
+            background {{ $palette.cursor | quote }}
+            emphasis_0 {{ $palette.cursor_text | quote }}
+            emphasis_1 {{ $palette.cursor_text | quote }}
+            emphasis_2 {{ $palette.cursor_text | quote }}
+            emphasis_3 {{ $palette.cursor_text | quote }}
+        }
+        multiplayer_user_colors {
+            player_1 {{ $palette.fg | quote }}
+            player_2 {{ $palette.cyan | quote }}
+            player_3 {{ $palette.green | quote }}
+            player_4 {{ $palette.yellow | quote }}
+            player_5 {{ $palette.magenta | quote }}
+            player_6 {{ $palette.blue | quote }}
+            player_7 {{ $palette.red | quote }}
+            player_8 {{ $palette.bright_black | quote }}
+            player_9 {{ $palette.surface5 | quote }}
+            player_10 {{ $palette.surface4 | quote }}
+        }
+    }
+}

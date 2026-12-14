@@ -13,6 +13,19 @@
             "complex_modifications": {
                 "rules": [
                     {
+                        "description": "Zellij: Command+Return opens alpha",
+                        "manipulators": [
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "return_or_enter",
+                                    "modifiers": { "mandatory": ["command"], "optional": ["caps_lock"] }
+                                },
+                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" \"$HOME/Applications/Zellij.app/Contents/MacOS/zellij\" terminal -c alpha" }]
+                            }
+                        ]
+                    },
+                    {
                         "description": "Remap cmd+i to cmd+shift+a specifically for Helium",
                         "manipulators": [
                             {

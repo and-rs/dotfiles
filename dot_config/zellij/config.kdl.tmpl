@@ -1,0 +1,203 @@
+{{- $nu := lookPath "nu" | default "nu" -}}
+{{- $zellij := lookPath "zellij" | default "zellij" -}}
+{{- $editor := lookPath "nvim" | default "vim" -}}
+{{- $bob := joinPath .chezmoi.homeDir ".local/share/bob/nvim-bin/nvim" -}}
+{{- if eq .chezmoi.os "darwin" -}}
+{{-   $bob = joinPath .chezmoi.homeDir "Library/Application Support/bob/nvim-bin/nvim" -}}
+{{- end -}}
+{{- if stat $bob -}}
+{{-   $editor = $bob -}}
+{{- end -}}
+{{- $execs := joinPath .chezmoi.homeDir ".config/nushell/execs" -}}
+{{- $keys := joinPath $execs "&zellij_keys" -}}
+{{- $session_picker := joinPath .chezmoi.homeDir ".config/zellij/session_picker" -}}
+{{- $pane_keys := joinPath .chezmoi.homeDir ".config/zellij/plugins/bin/pane_keys.wasm" -}}
+{{- $flash := joinPath .chezmoi.homeDir ".config/zellij/plugins/bin/flash.wasm" -}}
+{{- $palette := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
+
+default_shell {{ $nu | quote }}
+// Zellij parses this value as a command line and splits unescaped spaces.
+{{- $scrollback_editor := $editor | replace " " "\\ " -}}
+{{- if ne $editor "vim" -}}
+{{-   $scrollback_editor = printf "%s --cmd let\\ g:zellij_scrollback=1" $scrollback_editor -}}
+{{- end }}
+scrollback_editor {{ $scrollback_editor | quote }}
+session_name "alpha"
+attach_to_session true
+default_layout "dotfiles"
+simplified_ui true
+mouse_mode false
+auto_layout false
+pane_frames false
+stacked_resize false
+styled_underlines true
+scroll_buffer_size 10000
+session_serialization true
+serialize_pane_viewport true
+support_kitty_keyboard_protocol true
+
+show_setup_screen false
+show_startup_tips false
+show_release_notes false
+theme "dotfiles"
+
+keybinds clear-defaults=true {
+    shared_among "normal" "locked" {
+        bind "Ctrl Space" { SwitchToMode "Tmux"; }
+        {{- if eq .chezmoi.os "darwin" }}
+        // Match Alacritty's word-motion shortcuts.
+        bind "Ctrl Alt b" { Write 27 98; }
+        bind "Ctrl Alt f" { Write 27 102; }
+        {{- end }}
+    }
+    tmux {
+        bind "Esc" { SwitchToMode "Normal"; }
+        bind "Ctrl Space" { SwitchToMode "Normal"; Write 0; }
+        bind "\\" { SwitchToMode "Normal"; NewPane "Right"; }
+        bind "-" { SwitchToMode "Normal"; NewPane "Down"; }
+        bind "m" "Ctrl m" "Enter" { SwitchToMode "Normal"; MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload "toggle_fullscreen"; }; }
+        bind "x" { SwitchToMode "Normal"; Run {{ $nu | quote }} "-n" {{ $keys | quote }} "close_pane" { background true; }; }
+        bind "g" { SwitchToMode "Locked"; }
+        bind "l" { SwitchToMode "Session"; }
+        bind "a" {
+            SwitchToMode "Normal"
+            Run {{ $nu | quote }} "-n" {{ $session_picker | quote }} {
+                floating true
+                close_on_exit true
+                borderless true
+                x "15%"
+                y "10%"
+                width "70%"
+                height "80%"
+            }
+        }
+        bind "q" {
+            SwitchToMode "Normal"
+            Run "/usr/bin/env" {{ printf "EDITOR=%s" $editor | quote }} {{ $nu | quote }} "-n" {{ joinPath $execs "&qf" | quote }} {
+                floating true
+                close_on_exit true
+                borderless true
+                x "0%"
+                y "0%"
+                width "100%"
+                height "100%"
+            }
+        }
+        bind "c" { SwitchToMode "Normal"; Run {{ $nu | quote }} "-n" {{ $keys | quote }} "new_tab" { background true; }; }
+        bind "Ctrl c" { SwitchToMode "Normal"; Run {{ $nu | quote }} "-n" {{ $keys | quote }} "clone_tab" { background true; }; }
+        bind "o" { SwitchToMode "Normal"; Run {{ $nu | quote }} "-n" {{ $keys | quote }} "close_other_panes" { background true; }; }
+        bind "Shift p" { SwitchToMode "Normal"; Run {{ $nu | quote }} "-n" {{ $keys | quote }} "paste" { background true; }; }
+        bind "r" { SwitchToMode "Normal"; Run {{ $nu | quote }} "-n" {{ $keys | quote }} "reload" { background true; }; }
+        bind "Ctrl s" { SwitchToMode "Normal"; Run {{ $zellij | quote }} "action" "save-session" { background true; }; }
+        bind "v" {
+            SwitchToMode "Normal"
+            MessagePlugin {{ printf "file:%s" $flash | quote }} { name "flash"; payload "browse"; }
+            LaunchOrFocusPlugin {{ printf "file:%s" $flash | quote }} {
+                floating true
+                move_to_focused_tab true
+            }
+        }
+        bind "s" {
+            SwitchToMode "Normal"
+            MessagePlugin {{ printf "file:%s" $flash | quote }} { name "flash"; payload "search"; }
+            LaunchOrFocusPlugin {{ printf "file:%s" $flash | quote }} {
+                floating true
+                move_to_focused_tab true
+            }
+        }
+        bind "/" { SwitchToMode "EnterSearch"; SearchInput 0; }
+        bind "," { SwitchToMode "RenameTab"; TabNameInput 0; }
+        bind "." { SwitchToMode "Move"; }
+        bind "Tab" { SwitchToMode "Normal"; ToggleTab; }
+        {{- range $index, $key := list "1" "2" "3" "4" "5" "6" "7" "8" "9" }}
+        bind {{ $key | quote }} { SwitchToMode "Normal"; GoToTab {{ add1 $index }}; }
+        {{- end }}
+    }
+    move {
+        bind "Esc" "Ctrl Space" { SwitchToMode "Normal"; }
+        {{- range $key := list "1" "2" "3" "4" "5" "6" "7" "8" "9" }}
+        bind {{ $key | quote }} { SwitchToMode "Normal"; MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload {{ printf "swap %s" $key | quote }}; }; }
+        {{- end }}
+    }
+    session {
+        bind "Esc" "Ctrl Space" { SwitchToMode "Normal"; }
+        {{- range $index, $name := list "alpha" "beta" "delta" "gamma" }}
+        bind {{ add1 $index | toString | quote }} { SwitchToMode "Normal"; SwitchSession name={{ $name | quote }}; }
+        {{- end }}
+    }
+    renametab {
+        bind "Esc" { UndoRenameTab; SwitchToMode "Normal"; }
+        bind "Enter" { SwitchToMode "Normal"; }
+    }
+    shared_among "scroll" "search" {
+        bind "Esc" "Ctrl c" { ScrollToBottom; SwitchToMode "Normal"; }
+        bind "j" "Down" { ScrollDown; }
+        bind "k" "Up" { ScrollUp; }
+        bind "g" { ScrollToTop; }
+        bind "Shift g" { ScrollToBottom; }
+        bind "Ctrl d" { HalfPageScrollDown; }
+        bind "Ctrl u" { HalfPageScrollUp; }
+        bind "/" { SwitchToMode "EnterSearch"; SearchInput 0; }
+        bind "s" {
+            SwitchToMode "Normal"
+            MessagePlugin {{ printf "file:%s" $flash | quote }} { name "flash"; payload "search"; }
+            LaunchOrFocusPlugin {{ printf "file:%s" $flash | quote }} {
+                floating true
+                move_to_focused_tab true
+            }
+        }
+        bind "v" {
+            SwitchToMode "Normal"
+            Run {{ $nu | quote }} "-n" {{ $keys | quote }} "edit_scrollback" {{ $editor | quote }} { background true; }
+        }
+        bind "y" { Copy; }
+        bind "Enter" { Copy; ScrollToBottom; SwitchToMode "Normal"; }
+    }
+    entersearch {
+        bind "Esc" "Ctrl c" { SwitchToMode "Scroll"; }
+        bind "Enter" { SwitchToMode "Search"; }
+    }
+    search {
+        bind "n" { Search "Down"; }
+        bind "Shift n" { Search "Up"; }
+    }
+    shared_among "normal" "scroll" "search" {
+        {{- range $key, $direction := dict "h" "Left" "j" "Down" "k" "Up" "l" "Right" }}
+        bind "Ctrl {{ $key }}" { MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload {{ printf "focus %s" $direction | quote }}; }; }
+        bind "Alt {{ $key }}" { MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload {{ printf "resize %s" $direction | quote }}; }; }
+        {{- end }}
+    }
+}
+
+load_plugins {
+    {{ printf "file:%s" $pane_keys | quote }}
+    {{ printf "file:%s" $flash | quote }}
+}
+
+terminal {
+    padding_left 8
+    padding_right 8
+    padding_balance true
+
+    underline_offset 2
+    underline_thickness 1
+
+    cursor_blink false
+    shift_drag_selects true
+    window_decorations false
+    reuse_session_windows true
+
+    {{- if eq .chezmoi.os "darwin" }}
+    font "Maple Mono"
+    font_size 15.5
+    line_height 1.2
+    macos_option_as_alt "both"
+    {{- else if eq .chezmoi.os "linux" }}
+    copy_keys "Alt c" "Ctrl Shift c"
+    paste_keys "Alt v" "Ctrl Shift v" "Shift Insert"
+    {{- end }}
+
+    {{ template "zellij_terminal_theme" $palette }}
+}
+
+{{ template "zellij_theme" $palette }}

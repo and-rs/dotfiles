@@ -8,6 +8,7 @@ import {
   Show,
 } from "solid-js";
 import stringWidth from "string-width";
+import { runningAgents } from "./agent_count";
 import { branchMarqueeCycleLength, branchMarqueeFrame } from "./branch_marquee";
 import { compactPath } from "./text_width";
 
@@ -206,11 +207,27 @@ export default Plugin.define({
           if (isRunning()) return spinnerWidth + 2;
           return stringWidth(" β ");
         };
+        const agentsLabel = createMemo(() => {
+          const count = runningAgents(context.data.session, props.sessionID);
+          if (count === 0) return;
+          if (count === 1) return " 1 agent ";
+          return ` ${count} agents `;
+        });
+        const agentsWidth = () => {
+          const label = agentsLabel();
+          if (!label) return 0;
+          return stringWidth(label) + 1;
+        };
         const visibleStats = () => {
           const value = stats();
           if (
             value &&
-            width() >= statusWidth() + titleWidth() + stringWidth(value) + 2
+            width() >=
+              statusWidth() +
+                titleWidth() +
+                agentsWidth() +
+                stringWidth(value) +
+                2
           ) {
             return value;
           }
@@ -221,6 +238,7 @@ export default Plugin.define({
             width() -
             statusWidth() -
             titleWidth() -
+            agentsWidth() -
             stringWidth(visibleStats() ?? "") -
             3
           );
@@ -254,6 +272,19 @@ export default Plugin.define({
                   <TurnSpinner />
                 </Show>{" "}
               </text>
+
+              <Show when={agentsLabel()}>
+                {(label: () => string) => (
+                  <text
+                    bg={textColor}
+                    fg={backgroundColor}
+                    wrapMode="none"
+                    flexShrink={0}
+                  >
+                    {label()}
+                  </text>
+                )}
+              </Show>
 
               <text
                 fg={backgroundColor}

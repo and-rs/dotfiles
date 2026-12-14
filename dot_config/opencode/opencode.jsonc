@@ -1,6 +1,25 @@
 {
   "$schema": "https://opencode.ai/config.json",
 
+  "default_agent": "delegate",
+  "agents": {
+    "go_hy4": {
+      "description": "OpenCode Go worker (HY4) for investigation, implementation, and verification.",
+      "mode": "subagent",
+      "model": "opencode-go/hy4"
+    },
+    "go_qwen": {
+      "description": "OpenCode Go worker (Qwen4 Max) for investigation, implementation, and verification.",
+      "mode": "subagent",
+      "model": "opencode-go/qwen4-max"
+    },
+    "go_mimo": {
+      "description": "OpenCode Go worker (MiMo 2.6 Pro) for investigation, implementation, and verification.",
+      "mode": "subagent",
+      "model": "opencode-go/mimo-v2.6-pro"
+    }
+  },
+
   // Trigger auto-compaction once the conversation reaches 30% of the model window.
   "compaction": {
     "buffer": "70%"

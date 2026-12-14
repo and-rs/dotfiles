@@ -1,0 +1,144 @@
+#!/usr/bin/env -S nu -n
+
+use ../nushelter/clip.nu clip-paste
+
+def main [action: string, editor?: string] {
+  match $action {
+    "new_tab" => { new_tab false }
+    "clone_tab" => { new_tab true }
+    "edit_scrollback" => { open_scrollback ($editor | default "nvim") }
+    "close_pane" => { close_pane }
+    "close_other_panes" => { close_other_panes }
+    "paste" => {
+      let text = (clip-paste)
+      if ($text | is-not-empty) {
+        zellij action paste -- $text
+      }
+    }
+    "reload" => { reload_sessions }
+    _ => { error make {msg: $"Unknown Zellij action: ($action)"} }
+  }
+}
+
+def confirm [message: string] {
+  let answer = (zellij prompt confirm $message --yes Close --no Cancel --at-center --capture-all-keys | complete)
+  return ($answer.exit_code == 0)
+}
+
+def close_pane [] {
+  let pane = $env.ZELLIJ_PANE_ID?
+  if $pane == null { return }
+  if (confirm "Close this pane?") {
+    zellij action close-pane --pane-id $pane
+  }
+}
+
+def close_other_panes [] {
+  let tab_id = (zellij action current-tab-info --json | from json | get tab_id)
+  let panes = (zellij action list-panes --tab --state --json | from json)
+  let others = (
+    $panes
+    | where tab_id == $tab_id and is_selectable and not is_focused and not is_suppressed
+  )
+  if ($others | is-empty) { return }
+  if not (confirm "Close all other panes?") { return }
+  for pane in $others {
+    let kind = if $pane.is_plugin { "plugin" } else { "terminal" }
+    zellij action close-pane --pane-id $"($kind)_($pane.id)"
+  }
+}
+
+def open_scrollback [editor: string] {
+  let pane = $env.ZELLIJ_PANE_ID?
+  if $pane == null { return }
+  let profile = if $editor == "vim" { [] } else { ["--cmd" "let g:zellij_scrollback=1"] }
+
+  let viewport = (zellij action dump-screen --pane-id $pane)
+  let scrollback = (zellij action dump-screen --pane-id $pane --full)
+  # Zellij appends the current viewport to the scrollback dump.
+  if $scrollback != $viewport and not ($scrollback | str ends-with $"\n($viewport)") {
+    error make {msg: "The Zellij viewport changed while capturing scrollback."}
+  }
+  let line = (($scrollback | split row "\n" | length) - ($viewport | split row "\n" | length) + 1)
+  let file = (mktemp -t zellij_scrollback.XXXXXXXX)
+  $scrollback | save --raw --force $file
+  let result = (
+    zellij action new-pane --in-place --pane-id $pane --close-on-exit --block-until-exit
+      -- $editor -n --cmd "set nomodeline" ...$profile $"+($line)" -c "normal! zt" $file
+    | complete
+  )
+  rm --force $file
+  if $result.exit_code != 0 {
+    error make {msg: ($result.stderr | str trim)}
+  }
+}
+
+def new_tab [clone: bool] {
+  let tab_id = (zellij action current-tab-info --json | from json | get tab_id)
+  let source = (
+    zellij action list-panes --tab --state --command --json
+    | from json
+    | where tab_id == $tab_id and is_focused
+    | first
+  )
+  let cwd = ($source.pane_cwd? | default $env.PWD)
+  let label = if $clone { "Clone tab name:" } else { "New tab name:" }
+  let answer = (zellij prompt input $label --at-center --required | complete)
+  if $answer.exit_code == 1 { return }
+  if $answer.exit_code != 0 {
+    error make {msg: ($answer.stderr | str trim)}
+  }
+
+  let name = ($answer.stdout | str trim)
+  if ($name | is-empty) { return }
+
+  let id = (zellij action new-tab --name $name --cwd $cwd | str trim | into int)
+  if $clone {
+    let tabs = (zellij action list-tabs --json | from json)
+    let position = ($tabs | where tab_id == $id | first | get position)
+    let source_position = ($tabs | where tab_id == $tab_id | first | get position)
+    for _ in ($source_position + 1)..<$position {
+      zellij action move-tab --tab-id $id left
+    }
+  }
+}
+
+def reload_sessions [] {
+  let zellij_dir = ($env.HOME | path join ".config" "zellij")
+  let plugins_dir = ($zellij_dir | path join "plugins" "bin")
+  let config_path = ($zellij_dir | path join "config.kdl")
+  let config_text = if ($config_path | path exists) { open --raw $config_path } else { "" }
+  let pane_keys = $"file:($plugins_dir | path join 'pane_keys.wasm')"
+  let flash = $"file:($plugins_dir | path join 'flash.wasm')"
+
+  let listed = (zellij list-sessions -n | complete)
+  let sessions = if $listed.exit_code == 0 {
+    $listed.stdout
+    | lines
+    | where {|line| ($line | str trim | is-not-empty) and (not ($line | str contains "(EXITED")) }
+    | each {|line| $line | split row " [" | first | str trim }
+  } else {
+    []
+  }
+  let sessions = if ($sessions | is-empty) and ($env.ZELLIJ_SESSION_NAME? != null) {
+    [$env.ZELLIJ_SESSION_NAME]
+  } else {
+    $sessions
+  }
+
+  for session in $sessions {
+    zellij -s $session action start-or-reload-plugin $pane_keys | complete | ignore
+    zellij -s $session action start-or-reload-plugin $flash | complete | ignore
+    zellij -s $session action pipe --name "pane_keys_reload" --plugin $pane_keys -- $config_text | complete | ignore
+    zellij -s $session action save-session | complete | ignore
+  }
+
+  let count = ($sessions | length)
+  let suffix = if $count == 1 { "" } else { "s" }
+  let msg = $"Reloaded ($count) Zellij session($suffix)"
+  if ($env.ZELLIJ? != null) {
+    zellij prompt notify $msg --timeout 2s | complete | ignore
+  } else {
+    print $msg
+  }
+}
