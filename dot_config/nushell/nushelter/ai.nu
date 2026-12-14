@@ -1,4 +1,5 @@
 const MODEL_PATH: path = ("~/.config/opencode/commit_message_model" | path expand)
+const DELEGATE_MODELS_PATH: path = ("~/.config/opencode/delegate_models" | path expand)
 
 export def --wrapped main [...args] {
   opencode ...$args
@@ -33,6 +34,74 @@ export def "ai summarize-model" [] {
   )
   $model | save --force $MODEL_PATH
   $model
+}
+
+export def "ai delegate-models" [] {
+  let saved = if ($DELEGATE_MODELS_PATH | path exists) {
+    open --raw $DELEGATE_MODELS_PATH | lines | str trim | where {|line| $line != "" } | uniq
+  } else {
+    []
+  }
+  let available = (
+    opencode api get /api/model
+    | from json
+    | get data
+    | where {|model|
+      (
+        ($model.type? | default "chat") == "chat"
+        and $model.enabled and $model.capabilities.tools and ("text" in $model.capabilities.output)
+      )
+    }
+    | each {|model| $"($model.providerID)/($model.id)" }
+  )
+  let rows = (
+    $saved | append $available | uniq | each {|model|
+      if $model in $available { $model } else { $"($model)\t[unavailable]" }
+    }
+  )
+  if ($rows | is-empty) {
+    error make {msg: "OpenCode has no available tool-capable models."}
+  }
+
+  let selection = if ($saved | is-empty) {
+    []
+  } else {
+    let actions = (1..($saved | length) | each {|position| $"pos\(($position)\)+select" } | str join "+")
+    [$"--bind=load:($actions)+first"]
+  }
+  let hints = ([(ansi cyan) "<tab: toggle>  <enter: save>  <esc: cancel>" (ansi reset)] | str join)
+  let result = (
+    $rows | str join "\n" | fzf
+    --tmux
+    --multi
+    --prompt=" Delegate models > "
+    --padding=1,0,0,1
+    --height=100%
+    --layout=reverse
+    --sync
+    --footer=$hints
+    --footer-border=top
+    --delimiter="\t"
+    --accept-nth=1
+    ...$selection
+    | complete
+  )
+  if $result.exit_code in [1 130] { return }
+  if $result.exit_code != 0 {
+    error make {msg: $"Model picker failed: ($result.stderr | str trim)"}
+  }
+
+  let models = ($result.stdout | lines)
+  if ($models | is-empty) { return }
+  let temporary = (mktemp --tmpdir-path ($DELEGATE_MODELS_PATH | path dirname) delegate_models.XXXXXXXX)
+  try {
+    $"($models | str join (char newline))(char newline)" | save --force $temporary
+    mv --force $temporary $DELEGATE_MODELS_PATH
+  } finally {
+    rm --force $temporary
+  }
+  opencode reload
+  $models
 }
 
 def generate-commit-message [model: list<string> prompt: string message: string] {

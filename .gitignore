@@ -1,5 +1,6 @@
 .git
 commit_message_model
+delegate_models
 
 # hide local git identity
 **/.gitconfig.local

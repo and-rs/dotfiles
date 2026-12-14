@@ -3,6 +3,7 @@
   "entry": [
     "plugins/quickfix/index.ts!",
     "plugins/commit_message/index.ts!",
+    "plugins/delegate_pool/index.ts!",
     "plugins/go_concise/index.ts!",
     "cli_plugins/message_copy/tui.ts!",
     "cli_plugins/question_focus/tui.ts!",
