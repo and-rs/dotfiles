@@ -31,6 +31,7 @@ keymap:
   - name: emacs_macos
     application:
       not:
+        - dev.zellij.Zellij
         - com.mitchellh.ghostty
         - steam_app_813780
         - org.pwmt.zathura

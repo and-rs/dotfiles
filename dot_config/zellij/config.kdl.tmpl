@@ -44,6 +44,12 @@ theme "dotfiles"
 keybinds clear-defaults=true {
     shared_among "normal" "locked" {
         bind "Ctrl Space" { SwitchToMode "Tmux"; }
+        {{- if eq .chezmoi.os "linux" }}
+        bind "Super Backspace" { Write 23; }
+        bind "Alt Backspace" { Write 21; }
+        bind "Super Ctrl b" { Write 27 98; }
+        bind "Super Ctrl f" { Write 27 102; }
+        {{- end }}
         {{- if eq .chezmoi.os "darwin" }}
         // Match Alacritty's word-motion shortcuts.
         bind "Ctrl Alt b" { Write 27 98; }
@@ -179,9 +185,6 @@ terminal {
     padding_right 8
     padding_balance true
 
-    underline_offset 2
-    underline_thickness 1
-
     cursor_blink false
     shift_drag_selects true
     window_decorations false
@@ -189,12 +192,20 @@ terminal {
 
     {{- if eq .chezmoi.os "darwin" }}
     font "Maple Mono"
-    font_size 15.5
+    font_size 15
     line_height 1.2
     macos_option_as_alt "both"
+    underline_offset 2
+    underline_thickness 1
+
     {{- else if eq .chezmoi.os "linux" }}
+    font_size 15
+    line_height 1.2
     copy_keys "Alt c" "Ctrl Shift c"
     paste_keys "Alt v" "Ctrl Shift v" "Shift Insert"
+    underline_offset 3
+    underline_thickness 1
+
     {{- end }}
 
     {{ template "zellij_terminal_theme" $palette }}

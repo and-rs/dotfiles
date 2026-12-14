@@ -320,7 +320,7 @@ def run_picker [] {
 
   let list_cmd = $"($cmd) list"
   let preview_cmd = $"($cmd) preview {1}"
-  let kill_bind = "ctrl-k:execute-silent(" + $cmd + " kill {1})+reload(" + $list_cmd + ")"
+  let kill_bind = "ctrl-d:execute-silent(" + $cmd + " kill {1})+reload(" + $list_cmd + ")"
   let create_bind = "ctrl-s:execute-silent(" + $cmd + " create)+reload(" + $list_cmd + ")"
   let kill_extra_bind = "ctrl-x:execute-silent(" + $cmd + " kill_extra)+reload(" + $list_cmd + ")"
 
@@ -342,7 +342,7 @@ def run_picker [] {
           --header-lines=1
           --footer-border='top'
           --color='border:4,preview-border:0,footer-border:0,footer:6'
-          --footer='<enter: switch>  <ctrl-k: kill>  <ctrl-s: create>  <ctrl-x: kill extra>  <esc: cancel>'
+          --footer='<enter: switch>  <ctrl-d: kill>  <ctrl-s: create>  <ctrl-x: kill extra>  <esc: cancel>'
           --with-nth $"{1}\t($separator) {2}\t($separator) {3}"
           --bind $kill_bind
           --bind $create_bind

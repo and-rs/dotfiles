@@ -284,13 +284,15 @@ impl Flash {
                 .view
                 .as_ref()
                 .is_some_and(|view| view.needs_full_scrollback(&key));
-        if needs_full {
+        let snapshot_changed = if needs_full {
             if self.pending_lazy_load {
                 self.pending_lazy_load = false;
                 self.stale_short_timers += 1;
             }
-            self.load_full_scrollback();
-        }
+            self.load_full_scrollback()
+        } else {
+            false
+        };
 
         let Some(view) = &mut self.view else {
             return false;
@@ -298,7 +300,7 @@ impl Flash {
         let outcome = view.key(key);
         let animating = view.is_animating();
         match outcome {
-            Outcome::Unchanged => false,
+            Outcome::Unchanged => snapshot_changed,
             Outcome::Redraw => {
                 if animating {
                     self.schedule_scroll_tick();
@@ -326,8 +328,8 @@ impl Flash {
         }
     }
 
-    /// Phase 2: fetch full scrollback once and splice it around the viewport with zero jump.
-    /// Returns true when lines were added so the scrollback HUD updates.
+    /// Phase 2: replace the quick viewport snapshot with one coherent full scrollback snapshot.
+    /// Returns true when a redraw is needed.
     fn load_full_scrollback(&mut self) -> bool {
         if self.full_loaded {
             return false;
@@ -338,7 +340,7 @@ impl Flash {
         };
         if let Ok(contents) = get_pane_scrollback(PaneId::Terminal(source), true) {
             if let Some(view) = &mut self.view {
-                return view.merge_full_scrollback(contents);
+                return view.replace_scrollback(contents);
             }
         }
         false

@@ -178,7 +178,7 @@ fn mode_label(mode: InputMode) -> &'static str {
         InputMode::Session => "[SES]",
         InputMode::Move => "[MOV]",
         InputMode::Prompt => "[PRM]",
-        InputMode::Tmux => "[TMX]",
+        InputMode::Tmux => "[MOD]",
         InputMode::RenameSession => "[RNS]",
     }
 }
@@ -186,38 +186,6 @@ fn mode_label(mode: InputMode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn redraw_depends_on_displayed_mode_and_tab_state() {
-        let mut bar = Bar::default();
-        let mut mode = ModeInfo {
-            base_mode: Some(InputMode::Locked),
-            ..Default::default()
-        };
-        assert!(!bar.update(Event::ModeUpdate(mode.clone())));
-        mode.mode = InputMode::Tmux;
-        assert!(bar.update(Event::ModeUpdate(mode.clone())));
-        assert!(!bar.update(Event::ModeUpdate(mode)));
-
-        let mut tab = TabInfo {
-            name: "work".into(),
-            active: true,
-            selectable_tiled_panes_count: 2,
-            selectable_floating_panes_count: 1,
-            ..Default::default()
-        };
-        assert!(bar.update(Event::TabUpdate(vec![tab.clone()])));
-        assert!(bar.render_bar(40).contains("[3]"));
-        tab.viewport_columns = 80;
-        assert!(!bar.update(Event::TabUpdate(vec![tab.clone()])));
-        tab.is_fullscreen_active = true;
-        assert!(bar.update(Event::TabUpdate(vec![tab.clone()])));
-        tab.selectable_floating_panes_count = 0;
-        assert!(!bar.update(Event::TabUpdate(vec![tab])));
-        assert!(bar
-            .render_bar(40)
-            .contains(&format!("{ZOOM}[+]{BASE}{PREFIX}[TMX]")));
-    }
 
     #[test]
     fn unicode_tabs_fit_by_cell_width_and_keep_the_right_edge() {

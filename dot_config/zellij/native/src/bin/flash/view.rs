@@ -1,9 +1,10 @@
-//! A pane replica with tmux copy-mode-vi motions, visual selections, lazy scrollback splicing,
+//! A pane replica with tmux copy-mode-vi motions, visual selections, lazy scrollback,
 //! and flash incremental search, rendered directly as ANSI text without external TUI crates.
 //!
-//! Browse: `h/j/k/l` (and arrows), `w/W/b/B/e/E`, `f/F/t/T` + `;`/`,`, `%`, `0/^/$`, `g/G`,
+//! Browse: `h/j/k/l` (and arrows), `w/W/b/B/e/E`, `f/F/t/T` + `;`/`,`, `%`, `{`/`}`, `0/^/$`, `g/G`,
 //! `H/M/L`, `Ctrl-u/d`, `Ctrl-b/f`, `PageUp/PageDown`, and numeric count prefixes move;
-//! `v`/`V`/`Ctrl-v` start or switch char/line/block selection; `o` swaps cursor and anchor;
+//! `v`/`V`/`Ctrl-v` start or switch char/line/block selection; `vip` selects an inner paragraph;
+//! `o` swaps cursor and anchor;
 //! `s` starts flash search; `y` copies and stays; `Alt-y` copies wrapped in Markdown fences and
 //! stays; `Enter` copies and closes; `Esc` clears pending motion/count or selection or closes;
 //! `q`/`Ctrl-c` closes immediately.
@@ -33,7 +34,6 @@ const SELECTED: u8 = 1 << 0;
 const MATCH: u8 = 1 << 1;
 const TARGET: u8 = 1 << 2;
 const CURSOR: u8 = 1 << 3;
-const DIM: u8 = 1 << 4;
 
 // Theme ANSI HUD and label styles (matches bar.rs / dot_tmux.conf 16-color palette).
 const STYLE_LABEL_PRIMARY: &str = "\x1b[0;1;30;45m"; // bold black on magenta
@@ -155,16 +155,23 @@ pub(crate) struct View {
     status: Option<&'static str>,
     count: Option<usize>,
     pending_find: Option<PendingFind>,
+    pending_inner_object: bool,
     last_find: Option<CharFind>,
 }
 
-impl View {
-    pub(crate) fn new(contents: PaneContents, start_search: bool) -> Self {
+struct Snapshot {
+    lines: Vec<String>,
+    viewport_start: usize,
+    viewport_rows: usize,
+    width: usize,
+}
+
+impl Snapshot {
+    fn new(contents: PaneContents) -> Self {
         let PaneContents {
             lines_above_viewport,
             viewport,
             lines_below_viewport,
-            cursor,
             ..
         } = contents;
         let viewport_start = lines_above_viewport.len();
@@ -180,10 +187,25 @@ impl View {
         }
         let width = lines
             .iter()
-            .map(|line| display_width(line))
-            .max()
-            .unwrap_or(0)
-            .max(1);
+            .fold(1, |width, line| width.max(display_width(line)));
+        Self {
+            lines,
+            viewport_start,
+            viewport_rows,
+            width,
+        }
+    }
+}
+
+impl View {
+    pub(crate) fn new(contents: PaneContents, start_search: bool) -> Self {
+        let cursor = contents.cursor;
+        let Snapshot {
+            lines,
+            viewport_start,
+            viewport_rows,
+            width,
+        } = Snapshot::new(contents);
         // The SDK reports the cursor as (column, row) inside the viewport. Without one, start
         // where a prompt usually is: the last viewport row that has text.
         let prompt_row = (viewport_start..viewport_start + viewport_rows)
@@ -220,6 +242,7 @@ impl View {
             status: None,
             count: None,
             pending_find: None,
+            pending_inner_object: false,
             last_find: None,
         };
         view.clamp_viewport(viewport_rows.max(1));
@@ -287,6 +310,9 @@ impl View {
         if self.mode != Mode::Browse || self.pending_find.is_some() {
             return false;
         }
+        if self.pending_inner_object && is_plain(key) && key.bare_key == BareKey::Char('p') {
+            return true;
+        }
         let ctrl = is_ctrl_only(key);
         if ctrl {
             return matches!(key.bare_key, BareKey::Char('u' | 'd' | 'b' | 'f'));
@@ -297,7 +323,7 @@ impl View {
             BareKey::Up if is_plain(key) => has_count || self.cursor.0 == 0,
             BareKey::Down if is_plain(key) => has_count || self.cursor.0 + 1 >= self.lines.len(),
             _ => match plain_or_shift_char(key) {
-                Some('g' | 'G' | '%' | 'w' | 'W' | 'b' | 'B' | 'e' | 'E') => true,
+                Some('g' | 'G' | '%' | 'w' | 'W' | 'b' | 'B' | 'e' | 'E' | '{' | '}') => true,
                 Some('k') => has_count || self.cursor.0 == 0,
                 Some('j') => has_count || self.cursor.0 + 1 >= self.lines.len(),
                 _ => false,
@@ -305,69 +331,54 @@ impl View {
         }
     }
 
-    /// Splices full scrollback around the existing viewport snapshot without shifting what is
-    /// currently visible on screen. Returns true when additional lines were added.
-    pub(crate) fn merge_full_scrollback(&mut self, contents: PaneContents) -> bool {
-        let mut above: Vec<String> = contents
-            .lines_above_viewport
-            .into_iter()
-            .map(|line| sanitize(&line))
-            .collect();
-        let below: Vec<String> = contents
-            .lines_below_viewport
-            .into_iter()
-            .map(|line| sanitize(&line))
-            .collect();
-
-        // If the pane scrolled slightly between the fast viewport grab and the lazy full grab,
-        // trim any overlap where the tail of `above` already matches the start of `self.lines`.
-        let max_overlap = above.len().min(self.lines.len());
-        if max_overlap > 0 {
-            let new_viewport: Vec<String> = contents
-                .viewport
-                .iter()
-                .map(|line| sanitize(line))
-                .collect();
-            if new_viewport != self.lines[self.viewport_start..] {
-                for overlap in (1..=max_overlap).rev() {
-                    if above[above.len() - overlap..] == self.lines[..overlap] {
-                        above.truncate(above.len() - overlap);
-                        break;
-                    }
-                }
-            }
-        }
-
-        let added_above = above.len();
-        if added_above == 0 && below.is_empty() {
+    /// Replaces the quick viewport snapshot with one coherent full scrollback snapshot.
+    /// Returns true when a redraw is needed.
+    pub(crate) fn replace_scrollback(&mut self, contents: PaneContents) -> bool {
+        let Snapshot {
+            lines,
+            viewport_start,
+            viewport_rows,
+            width,
+        } = Snapshot::new(contents);
+        let old_start = self.viewport_start;
+        if self.lines == lines && old_start == viewport_start && self.viewport_rows == viewport_rows
+        {
             return false;
         }
 
-        for line in above.iter().chain(below.iter()) {
-            self.width = self.width.max(display_width(line));
+        self.lines = lines;
+        self.viewport_start = viewport_start;
+        self.viewport_rows = viewport_rows;
+        self.width = self.width.max(width);
+
+        let rows = self.page_rows();
+        let last = self.lines.len() - 1;
+        let max_top = self.lines.len().saturating_sub(rows);
+        let rebase_row = |row: usize| (row + viewport_start).saturating_sub(old_start);
+        let rebase_position = |(row, col): Position| {
+            let row = rebase_row(row).min(last);
+            (row, cluster_start(&self.lines[row], col))
+        };
+        self.cursor = rebase_position(self.cursor);
+        if let Some(anchor) = &mut self.anchor {
+            anchor.at = rebase_position(anchor.at);
+        }
+        self.top = rebase_row(self.top).min(max_top);
+        self.render_top = rebase_row(self.render_top).min(max_top);
+        self.render_cursor_row = rebase_row(self.render_cursor_row).min(last);
+        if self.cursor.0 < self.top || self.cursor.0 >= self.top + rows {
+            self.clamp_viewport(rows);
+        } else if let Some(anim) = &mut self.scroll_anim {
+            let delta = viewport_start as f64 - old_start as f64;
+            anim.from = (anim.from + delta).clamp(0.0, max_top as f64);
+            anim.to = self.top as f64;
         }
 
-        let existing = std::mem::take(&mut self.lines);
-        let mut merged = Vec::with_capacity(added_above + existing.len() + below.len());
-        merged.extend(above);
-        merged.extend(existing);
-        merged.extend(below);
-        self.lines = merged;
-
-        if added_above > 0 {
-            self.viewport_start += added_above;
-            self.top += added_above;
-            self.render_top += added_above;
-            self.render_cursor_row += added_above;
-            if let Some(anim) = &mut self.scroll_anim {
-                anim.from += added_above as f64;
-                anim.to += added_above as f64;
+        if self.mode == Mode::Search {
+            if old_start != viewport_start {
+                self.search.rebase_labels(old_start, viewport_start);
             }
-            self.cursor.0 += added_above;
-            if let Some(anchor) = &mut self.anchor {
-                anchor.at.0 += added_above;
-            }
-            self.search.shift_rows(added_above);
+            self.refresh_search();
         }
         true
     }
@@ -431,6 +442,12 @@ impl View {
     fn browse_key(&mut self, key: KeyWithModifier) -> Outcome {
         if let Some(pending) = self.pending_find.take() {
             return self.finish_char_find(pending, key);
+        }
+        if self.pending_inner_object {
+            self.pending_inner_object = false;
+            if is_plain(&key) && key.bare_key == BareKey::Char('p') {
+                return self.select_inner_paragraph();
+            }
         }
 
         let had_status = self.status.is_some();
@@ -588,6 +605,13 @@ impl View {
                         v.repeat_motion(n, |v| v.motion_word_end(true))
                     })
                 }
+                Some('{') | Some('}') => {
+                    let forward = plain_or_shift_char(&key) == Some('}');
+                    let n = self.take_count();
+                    self.move_and_clear(had_status || had_count, |v| {
+                        v.repeat_motion(n, |v| v.motion_paragraph(forward))
+                    })
+                }
                 Some('f') => self.start_char_find(true, false),
                 Some('F') => self.start_char_find(false, false),
                 Some('t') => self.start_char_find(true, true),
@@ -651,6 +675,10 @@ impl View {
                     self.status = None;
                     self.count = None;
                     self.toggle_anchor(SelectionKind::Char)
+                }
+                Some('i') if self.anchor.is_some() => {
+                    self.pending_inner_object = true;
+                    Outcome::Unchanged
                 }
                 Some('V') => {
                     self.status = None;
@@ -929,7 +957,11 @@ impl View {
                 }
             }
             BareKey::Enter if typed => {
-                let target = self.search.target.map(|target| target.start);
+                let target = self
+                    .search
+                    .target
+                    .and_then(|index| self.search.matches.get(index))
+                    .map(|target| target.start);
                 self.direct_search = false;
                 self.close_search();
                 if let Some(start) = target {
@@ -1130,6 +1162,61 @@ impl View {
             self.fit(self.page_rows());
         }
         self.changed(before)
+    }
+
+    fn motion_paragraph(&mut self, forward: bool) -> Outcome {
+        let current = self.cursor.0;
+        let target = if forward {
+            let mut row = current;
+            if self.is_blank_line(row) {
+                while row + 1 < self.lines.len() && self.is_blank_line(row + 1) {
+                    row += 1;
+                }
+            }
+            (row + 1..self.lines.len())
+                .find(|&row| self.is_blank_line(row))
+                .unwrap_or(self.lines.len() - 1)
+        } else {
+            let mut row = current;
+            if self.is_blank_line(row) {
+                while row > 0 && self.is_blank_line(row - 1) {
+                    row -= 1;
+                }
+            }
+            (0..row)
+                .rev()
+                .find(|&row| self.is_blank_line(row))
+                .unwrap_or(0)
+        };
+        self.move_to_row(target)
+    }
+
+    fn is_blank_line(&self, row: usize) -> bool {
+        self.lines[row].trim().is_empty()
+    }
+
+    fn select_inner_paragraph(&mut self) -> Outcome {
+        self.status = None;
+        self.count = None;
+        let current = self.cursor.0;
+        let blank = self.is_blank_line(current);
+        let mut start = current;
+        while start > 0 && self.is_blank_line(start - 1) == blank {
+            start -= 1;
+        }
+        let mut end = current;
+        while end + 1 < self.lines.len() && self.is_blank_line(end + 1) == blank {
+            end += 1;
+        }
+        self.anchor = Some(Anchor {
+            at: (start, 0),
+            kind: SelectionKind::Line,
+        });
+        self.cursor = (end, self.cursor.1);
+        if end != current {
+            self.fit(self.page_rows());
+        }
+        Outcome::Redraw
     }
 
     fn move_to_visible_row(&mut self, row: usize) -> Outcome {
@@ -1628,34 +1715,33 @@ impl View {
         if draw_cols == 0 {
             return;
         }
-        let base_flag = if self.mode == Mode::Search { DIM } else { 0 };
-        let mut flags = vec![base_flag; draw_cols];
+        let mut flags = vec![0; draw_cols];
         let cursor = self.display_cursor();
         if let Some((from, to)) = self.selection_columns(index, cursor) {
             if from < draw_cols {
                 for flag in &mut flags[from..=to.min(draw_cols - 1)] {
-                    *flag = (*flag & !DIM) | SELECTED;
+                    *flag = SELECTED;
                 }
             }
         }
         if self.mode == Mode::Search {
-            let target = self.search.target.as_ref().map(|target| target.start);
-            for m in &self.search.matches {
+            let target = self.search.target;
+            for (match_index, m) in self.search.matches.iter().enumerate() {
                 if m.start.0 != index || m.start.1 >= draw_cols {
                     continue;
                 }
-                let flag = if Some(m.start) == target {
+                let flag = if Some(match_index) == target {
                     TARGET
                 } else {
                     MATCH
                 };
                 for cell in &mut flags[m.start.1..=m.end.1.max(m.start.1).min(draw_cols - 1)] {
-                    *cell = (*cell & !DIM) | flag;
+                    *cell |= flag;
                 }
             }
         }
         if cursor.0 == index && cursor.1 < draw_cols && flags[cursor.1] & TARGET == 0 {
-            flags[cursor.1] = (flags[cursor.1] & !DIM) | CURSOR;
+            flags[cursor.1] |= CURSOR;
         }
 
         let labels: Vec<(usize, char)> = if self.mode == Mode::Search {
@@ -1773,9 +1859,6 @@ fn style(flags: u8) -> String {
     }
     if flags & CURSOR != 0 && flags & TARGET == 0 {
         params.push_str(";7");
-    }
-    if flags & DIM != 0 {
-        params.push_str(";2");
     }
     params.push('m');
     params
@@ -1917,8 +2000,8 @@ fn ordered(a: Position, b: Position) -> (Position, Position) {
     }
 }
 
-/// Pane text must not carry controls (ANSI escapes, bidi overrides) into the frame.
-/// Tabs are expanded to 8-cell stops so column alignment stays intact.
+/// Pane text must not carry controls, bidi overrides, or box/block glyphs into Flash.
+/// Tabs and box/block glyphs become spaces so column alignment stays intact.
 fn sanitize(line: &str) -> String {
     if line.bytes().all(|b| (0x20..0x7f).contains(&b)) {
         return line.to_owned();
@@ -1932,6 +2015,16 @@ fn sanitize(line: &str) -> String {
                 out.push(' ');
             }
             col += spaces;
+            continue;
+        }
+        if cluster
+            .chars()
+            .any(|ch| matches!(ch, '\u{2500}'..='\u{259F}'))
+        {
+            for _ in 0..width {
+                out.push(' ');
+            }
+            col += width;
             continue;
         }
         let filtered: String = cluster
@@ -2177,6 +2270,58 @@ mod tests {
     }
 
     #[test]
+    fn paragraph_motions_jump_between_blank_line_boundaries_and_repeat() {
+        let lines = ["one", "two", "", "", "three", "four", "", "five", "six"];
+        let mut view = View::new(contents(&[], &lines, &[], Some((0, 0))), false);
+
+        assert_eq!(view.key(key('}')), Outcome::Redraw);
+        assert_eq!(view.cursor.0, 2);
+        assert_eq!(view.key(key('}')), Outcome::Redraw);
+        assert_eq!(view.cursor.0, 6);
+        assert_eq!(view.key(key('{')), Outcome::Redraw);
+        assert_eq!(view.cursor.0, 3);
+        assert_eq!(view.key(key('2')), Outcome::Redraw);
+        assert_eq!(view.key(key('}')), Outcome::Redraw);
+        assert_eq!(view.cursor.0, 8);
+        assert_eq!(view.key(key('}')), Outcome::Unchanged);
+    }
+
+    #[test]
+    fn vip_selects_the_current_paragraph_linewise() {
+        let mut view = View::new(
+            contents(
+                &[],
+                &["first", "", "second", "third", "  ", "fourth"],
+                &[],
+                Some((1, 2)),
+            ),
+            false,
+        );
+
+        assert_eq!(view.key(key('v')), Outcome::Redraw);
+        assert_eq!(view.key(key('i')), Outcome::Unchanged);
+        assert_eq!(view.key(key('p')), Outcome::Redraw);
+        assert_eq!(
+            view.anchor.map(|anchor| anchor.kind),
+            Some(SelectionKind::Line)
+        );
+        assert_eq!(view.anchor.map(|anchor| anchor.at.0), Some(2));
+        assert_eq!(view.cursor.0, 3);
+        assert_eq!(view.selected_text().as_deref(), Some("second\nthird"));
+
+        view.key(key('j'));
+        view.key(key('v'));
+        view.key(key('i'));
+        view.key(key('p'));
+        assert_eq!(
+            view.anchor.map(|anchor| anchor.kind),
+            Some(SelectionKind::Line)
+        );
+        assert_eq!(view.anchor.map(|anchor| anchor.at.0), Some(4));
+        assert_eq!(view.cursor.0, 4);
+    }
+
+    #[test]
     fn char_find_repeat_bracket_match_and_count_prefixes_work() {
         let mut view = View::new(
             contents(
@@ -2287,15 +2432,18 @@ mod tests {
     }
 
     #[test]
-    fn lazy_scrollback_splice_shifts_indices_without_moving_viewport() {
+    fn lazy_scrollback_rebases_indices_without_moving_viewport() {
         let mut view = View::new(contents(&[], &["v0", "v1", "v2"], &[], Some((1, 1))), false);
         assert!(view.needs_full_scrollback(&key('g')));
         assert!(view.needs_full_scrollback(&key('%')));
         assert!(view.needs_full_scrollback(&key('b')));
+        assert!(view.needs_full_scrollback(&key('}')));
         assert!(view.needs_full_scrollback(&ctrl('u')));
         assert!(!view.needs_full_scrollback(&key('l')));
 
         view.key(key('v'));
+        view.key(key('i'));
+        assert!(view.needs_full_scrollback(&key('p')));
         view.key(key('j'));
         let before_frame = plain(&view.render(3, 20));
         assert_eq!(
@@ -2307,7 +2455,7 @@ mod tests {
             ]
         );
 
-        assert!(view.merge_full_scrollback(contents(
+        assert!(view.replace_scrollback(contents(
             &["old0", "old1", "old2"],
             &["v0", "v1", "v2"],
             &["below0"],
@@ -2344,6 +2492,64 @@ mod tests {
                 padded("old2", 20),
             ]
         );
+    }
+
+    #[test]
+    fn full_scrollback_replaces_a_viewport_rewritten_between_snapshots() {
+        let mut view = View::new(
+            contents(&[], &["old0", "old1", "old2"], &[], Some((1, 1))),
+            false,
+        );
+        view.render(3, 20);
+        view.key(key('v'));
+        view.key(key('j'));
+
+        assert!(view.replace_scrollback(contents(
+            &["history"],
+            &["live0", "live1", "live2"],
+            &["tail"],
+            Some((1, 1)),
+        )));
+
+        assert_eq!(view.lines, ["history", "live0", "live1", "live2", "tail"]);
+        assert_eq!(view.viewport_start, 1);
+        assert_eq!(view.top, 1);
+        assert_eq!(view.cursor, (3, 1));
+        assert_eq!(
+            view.anchor,
+            Some(Anchor {
+                at: (2, 1),
+                kind: SelectionKind::Char,
+            })
+        );
+        assert_eq!(
+            plain(&view.render(3, 20)),
+            [
+                with_right_hud("live0", " VISUAL [1/2]", 20),
+                padded("live1", 20),
+                padded("live2", 20)
+            ]
+        );
+    }
+
+    #[test]
+    fn shorter_snapshot_clamps_selection_and_refreshes_active_search() {
+        let mut view = View::new(
+            contents(&[], &["top", "middle", " x"], &[], Some((1, 2))),
+            false,
+        );
+        view.render(3, 20);
+        view.key(key('v'));
+        view.key(key('s'));
+        view.key(key('x'));
+        assert_eq!(view.search.matches[0].start, (2, 1));
+
+        assert!(view.replace_scrollback(contents(&[], &["界 x"], &[], None)));
+
+        assert_eq!(view.cursor, (0, 0));
+        assert_eq!(view.anchor.unwrap().at, (0, 0));
+        assert_eq!(view.search.matches[0].start, (0, 3));
+        assert_eq!(view.search.matches.len(), 1);
     }
 
     #[test]
@@ -2570,7 +2776,7 @@ mod tests {
     }
 
     #[test]
-    fn search_scans_all_visible_rows_including_bottom_line_and_dims_backdrop() {
+    fn search_scans_all_visible_rows_without_dimming_backdrop() {
         let mut view = View::new(
             contents(
                 &["hidden match"],
@@ -2593,11 +2799,27 @@ mod tests {
         assert_eq!(view.search.matches.len(), 1);
         assert_eq!(view.search.matches[0].start, (3, 0));
 
-        // Backdrop dims (`\x1b[0;2m`), target uses theme cyan (`\x1b[0;1;30;46m`), label magenta.
+        // The backdrop stays at normal brightness; target uses cyan and labels use magenta.
         let frame = view.render(3, 30);
         assert!(frame.contains("\x1b[0;1;30;46mbottom"));
-        assert!(frame.contains("\x1b[0;2mother line"));
+        assert!(!frame.contains("\x1b[0;2m"));
+        assert!(frame.contains("other line"));
         assert!(frame.contains(&label_style('a')));
+    }
+
+    #[test]
+    fn overlapping_matches_keep_the_whole_search_target_highlighted() {
+        let mut view = View::new(contents(&[], &["", "x aaaa"], &[], Some((0, 1))), true);
+        view.render(2, 24);
+        typed(&mut view, "aa");
+
+        let frame = view.render(2, 24);
+        let target_style = "\x1b[0;1;30;46m";
+        let (_, highlighted) = frame.split_once(target_style).unwrap();
+        let after_first = highlighted.strip_prefix('a').unwrap();
+        assert!(after_first
+            .trim_start_matches(target_style)
+            .starts_with('a'));
     }
 
     #[test]
@@ -2698,5 +2920,38 @@ mod tests {
         assert!(frame.contains("\x1b[0;7me\u{301}\x1b[0mf"));
         assert_eq!(view.render(0, 20), "");
         assert_eq!(view.render(3, 0), "");
+
+        view.render(3, 12);
+        view.key(key('s'));
+        typed(&mut view, "x");
+        assert_eq!(view.search.matches[0].start, (1, 8));
+    }
+
+    #[test]
+    fn box_and_block_glyphs_become_spaces_in_display_and_copied_text() {
+        let mut view = View::new(contents(&[], &["keep ╹▀ text"], &[], Some((0, 0))), false);
+        assert_eq!(view.lines[0], "keep    text");
+        assert_eq!(
+            view.key(key('y')),
+            Outcome::Copy {
+                text: "keep    text".to_owned(),
+                close: false,
+            }
+        );
+        assert_eq!(sanitize("é界e\u{301}"), "é界e\u{301}");
+    }
+
+    #[test]
+    fn search_uses_the_same_spaces_in_place_of_box_and_block_glyphs() {
+        let mut view = View::new(contents(&[], &["a─b", "╹▀abc"], &[], None), true);
+        for pattern in ["─", "▀"] {
+            view.pattern = pattern.into();
+            view.refresh_search();
+            assert!(view.search.matches.is_empty());
+        }
+        view.pattern = "ab".into();
+        view.refresh_search();
+        assert_eq!(view.search.matches.len(), 1);
+        assert_eq!(view.search.matches[0].start, (1, 2));
     }
 }

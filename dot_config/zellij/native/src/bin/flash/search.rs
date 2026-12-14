@@ -1,14 +1,13 @@
 //! Labelled incremental search over the visible pane, following flash.tmux (`flash.zig`) with
 //! its default options: labels `asdfghjklqwertyuiopzxcvbnm` and their uppercase, nearest
-//! matches labelled first, lowercase labels remembered per position, box-drawing characters
-//! skipped, and Enter taking the first match after the cursor.
+//! matches labelled first, lowercase labels remembered per position, and Enter taking the
+//! first match after the cursor.
 
 use std::collections::HashMap;
 
 use zellij_tile::graphemes;
 
 const LABELS: &str = "asdfghjklqwertyuiopzxcvbnm";
-const TABSTOP: usize = 8;
 
 /// `(row, cell column)` in absolute buffer coordinates.
 pub(crate) type Position = (usize, usize);
@@ -26,14 +25,15 @@ pub(crate) struct Match {
 pub(crate) struct Search {
     /// Every occurrence in reading order, overlaps included. Only the nearest ones get a label.
     pub(crate) matches: Vec<Match>,
-    /// The match Enter jumps to: the first one starting after the cursor, wrapping to the first.
-    pub(crate) target: Option<Match>,
+    /// Index of the match Enter jumps to: the first one starting after the cursor,
+    /// wrapping to the first.
+    pub(crate) target: Option<usize>,
     /// Labels remembered per start position, so matches keep theirs while the pattern grows.
     used: HashMap<Position, char>,
 }
 
 impl Search {
-    /// Recomputes everything for `pattern` over the visible `rows` starting at `row_offset`.
+    /// Recomputes matches for `pattern` over the sanitized visible rows starting at `row_offset`.
     ///
     /// A key that would continue the pattern is never handed out as a label, so the caller can
     /// treat a pressed label as a jump and any other key as more pattern.
@@ -70,28 +70,20 @@ impl Search {
             .iter()
             .position(|m| m.start > cursor)
             .unwrap_or(0);
-        self.target = Some(self.matches[target]);
+        self.target = Some(target);
     }
 
-    /// Shifts remembered label positions after prepending `delta` scrollback lines.
-    pub(crate) fn shift_rows(&mut self, delta: usize) {
-        if delta == 0 {
-            return;
-        }
-        for m in &mut self.matches {
-            m.start.0 += delta;
-            m.end.0 += delta;
-        }
-        if let Some(target) = &mut self.target {
-            target.start.0 += delta;
-            target.end.0 += delta;
-        }
-        let shifted: HashMap<Position, char> = self
+    /// Carries remembered labels into the next snapshot before recomputing matches.
+    pub(crate) fn rebase_labels(&mut self, old_start: usize, new_start: usize) {
+        self.used = self
             .used
             .drain()
-            .map(|((row, col), label)| ((row + delta, col), label))
+            .filter_map(|((row, col), label)| {
+                (row + new_start)
+                    .checked_sub(old_start)
+                    .map(|row| ((row, col), label))
+            })
             .collect();
-        self.used = shifted;
     }
 
     fn assign_labels(&mut self, continuations: &[bool; 128], ranked: &[usize]) {
@@ -140,38 +132,25 @@ pub(crate) fn label_column(hit: &Match, width: usize) -> usize {
 struct Cell<'a> {
     col: usize,
     width: usize,
-    cluster: Option<&'a str>,
-    first_char: Option<char>,
+    cluster: &'a str,
 }
 
-/// Display cells of one row: tabs leave gaps, zero-width clusters take no cell, and
-/// box-drawing glyphs occupy their column without matching patterns.
+/// Display cells of one sanitized row; zero-width clusters take no cell.
 fn parse_row(line: &str) -> Vec<Cell<'_>> {
     let mut col = 0;
     let mut cells = Vec::new();
     for (cluster, width) in graphemes::clusters(line) {
-        if cluster == "\t" {
-            col += TABSTOP - col % TABSTOP;
-            continue;
-        }
         if width == 0 {
             continue;
         }
-        let base = cluster.chars().next();
-        let matchable = base.filter(|&ch| !is_box_drawing(ch)).map(|_| cluster);
         cells.push(Cell {
             col,
             width,
-            cluster: matchable,
-            first_char: matchable.and(base),
+            cluster,
         });
         col += width;
     }
     cells
-}
-
-fn is_box_drawing(ch: char) -> bool {
-    matches!(ch, '\u{2500}'..='\u{257F}')
 }
 
 fn widest_column(grid: &[Vec<Cell<'_>>]) -> usize {
@@ -200,7 +179,10 @@ fn find_matches(
                 end: (abs_row, last.col + last.width - 1),
                 label: None,
             });
-            if let Some(next) = cells.get(index + len).and_then(|cell| cell.first_char) {
+            if let Some(next) = cells
+                .get(index + len)
+                .and_then(|cell| cell.cluster.chars().next())
+            {
                 if next.is_ascii() {
                     continuations[next as usize] = true;
                 }
@@ -221,9 +203,7 @@ fn match_len(cells: &[Cell<'_>], index: usize, needle: &[&str]) -> Option<usize>
 }
 
 fn cell_matches(cell: Cell<'_>, want: &str) -> bool {
-    let Some(cluster) = cell.cluster else {
-        return false;
-    };
+    let cluster = cell.cluster;
     if cluster == want {
         return true;
     }
@@ -231,7 +211,7 @@ fn cell_matches(cell: Cell<'_>, want: &str) -> bool {
     let Some(single) = chars.next() else {
         return false;
     };
-    chars.next().is_none() && cell.first_char == Some(single)
+    chars.next().is_none() && cluster.starts_with(single)
 }
 
 /// Indices of `matches`, nearest to the cursor first. Reading order breaks ties.
@@ -317,14 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn skips_box_drawing_characters_without_breaking_columns_or_joining_neighbors() {
-        assert!(hit(&["╭───╮", "│abc│"], "─").is_empty());
-        assert!(hit(&["a─b"], "ab").is_empty());
-        assert_eq!(spans(&hit(&["│abc│"], "abc")), [((0, 1), (0, 3))]);
-    }
-
-    #[test]
-    fn offsets_matches_by_visible_viewport_top_and_shifts_on_scrollback_load() {
+    fn offsets_matches_by_viewport_top_and_retains_labels_after_rebasing() {
         let mut search = Search::default();
         let rows: Vec<String> = ["foo", "bar foo"].into_iter().map(String::from).collect();
         search.update(&rows, 10, (10, 0), WIDE, "foo");
@@ -332,26 +305,30 @@ mod tests {
             found(&search),
             [((10, 0), (10, 2), Some('a')), ((11, 4), (11, 6), Some('s')),]
         );
-        assert_eq!(search.target.map(|m| m.start), Some((11, 4)));
-        search.shift_rows(50);
+        assert_eq!(
+            search.target.map(|index| search.matches[index].start),
+            Some((11, 4))
+        );
+        search.rebase_labels(10, 60);
+        search.update(&rows, 60, (61, 4), WIDE, "foo");
         assert_eq!(
             found(&search),
             [((60, 0), (60, 2), Some('a')), ((61, 4), (61, 6), Some('s')),]
         );
-        assert_eq!(search.target.map(|m| m.start), Some((61, 4)));
+        assert_eq!(
+            search.target.map(|index| search.matches[index].start),
+            Some((60, 0))
+        );
     }
 
     #[test]
-    fn measures_display_cells_for_tabs_and_unicode() {
-        let (tab, wide, marked) = (["\tmodified:"], ["あa"], ["e\u{301}x"]);
-        assert_eq!(spans(&hit(&tab, "m")), [((0, 8), (0, 8))]);
-        assert_eq!(spans(&hit(&tab, "mod")), [((0, 8), (0, 10))]);
+    fn measures_unicode_display_cells() {
+        let (wide, marked) = (["あa"], ["e\u{301}x"]);
         assert_eq!(spans(&hit(&wide, "a")), [((0, 2), (0, 2))]);
         assert_eq!(spans(&hit(&wide, "あ")), [((0, 0), (0, 1))]);
         assert_eq!(spans(&hit(&marked, "e")), [((0, 0), (0, 0))]);
         assert_eq!(spans(&hit(&marked, "x")), [((0, 1), (0, 1))]);
         assert_eq!(spans(&hit(&["🚀x"], "x")), [((0, 2), (0, 2))]);
-        assert_eq!(spans(&hit(&["a\rb"], "b")), [((0, 1), (0, 1))]);
         // Multi-codepoint grapheme clusters (ZWJ sequences, flags) match cluster width.
         let zwj_width = graphemes::cluster_width("👨\u{200d}👩\u{200d}👧");
         assert_eq!(
@@ -376,8 +353,10 @@ mod tests {
         ] {
             let mut search = Search::default();
             update(&mut search, &rows, cursor, WIDE, "x");
-            assert_eq!(search.target.map(|target| target.start), Some(expected));
-            assert!(search.matches.contains(&search.target.unwrap()));
+            assert_eq!(
+                search.target.map(|index| search.matches[index].start),
+                Some(expected)
+            );
         }
         let mut search = Search::default();
         update(&mut search, &rows, HOME, WIDE, "zz");
@@ -494,6 +473,9 @@ mod tests {
         assert!(search.matches.is_empty());
         assert_eq!(search.target, None);
         update(&mut search, &["x"], (9, 9), 0, "x");
-        assert_eq!(search.target.map(|target| target.start), Some((0, 0)));
+        assert_eq!(
+            search.target.map(|index| search.matches[index].start),
+            Some((0, 0))
+        );
     }
 }

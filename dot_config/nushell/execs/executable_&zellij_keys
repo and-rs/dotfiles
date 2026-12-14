@@ -103,42 +103,78 @@ def new_tab [clone: bool] {
   }
 }
 
+def action_failure [session: string, action: string, result] {
+  if $result.exit_code == 0 { return null }
+
+  let detail = ($result.stderr | str trim)
+  let detail = if ($detail | is-empty) { $result.stdout | str trim } else { $detail }
+  let detail = if ($detail | is-empty) { $"exit code ($result.exit_code)" } else { $detail }
+  $"($session): ($action): ($detail)"
+}
+
+def report_reload [message: string] {
+  if ($env.ZELLIJ? | default "" | is-not-empty) {
+    let result = (zellij prompt notify $message --timeout 5s | complete)
+    if $result.exit_code != 0 { print $message }
+  } else {
+    print $message
+  }
+}
+
 def reload_sessions [] {
   let zellij_dir = ($env.HOME | path join ".config" "zellij")
   let plugins_dir = ($zellij_dir | path join "plugins" "bin")
   let config_path = ($zellij_dir | path join "config.kdl")
-  let config_text = if ($config_path | path exists) { open --raw $config_path } else { "" }
   let pane_keys = $"file:($plugins_dir | path join 'pane_keys.wasm')"
   let flash = $"file:($plugins_dir | path join 'flash.wasm')"
 
-  let listed = (zellij list-sessions -n | complete)
-  let sessions = if $listed.exit_code == 0 {
+  let listed = (zellij list-sessions --no-formatting | complete)
+  if $listed.exit_code != 0 {
+    let failure = (action_failure "Zellij" "list sessions" $listed)
+    report_reload $"Reload failed: ($failure)"
+    return
+  }
+
+  let sessions = (
     $listed.stdout
     | lines
     | where {|line| ($line | str trim | is-not-empty) and (not ($line | str contains "(EXITED")) }
     | each {|line| $line | split row " [" | first | str trim }
-  } else {
-    []
+    | where {|name| $name | is-not-empty }
+  )
+  if ($sessions | is-empty) {
+    report_reload "No active Zellij sessions to reload"
+    return
   }
-  let sessions = if ($sessions | is-empty) and ($env.ZELLIJ_SESSION_NAME? != null) {
-    [$env.ZELLIJ_SESSION_NAME]
-  } else {
-    $sessions
+
+  mut actions = [
+    {name: "pane_keys reload" args: [start-or-reload-plugin $pane_keys]}
+    {name: "flash reload" args: [start-or-reload-plugin $flash]}
+  ]
+  let read_error = try {
+    let text = (open --raw $config_path | into string)
+    $actions ++= [{name: "config reconfigure" args: [pipe "--name" pane_keys_reload "--plugin" $pane_keys "--" $text]}]
+    null
+  } catch {|error|
+    $"Cannot read ($config_path): ($error.msg)"
   }
+  mut failures = ([$read_error] | compact)
+  $actions ++= [{name: "save session" args: [save-session]}]
 
   for session in $sessions {
-    zellij -s $session action start-or-reload-plugin $pane_keys | complete | ignore
-    zellij -s $session action start-or-reload-plugin $flash | complete | ignore
-    zellij -s $session action pipe --name "pane_keys_reload" --plugin $pane_keys -- $config_text | complete | ignore
-    zellij -s $session action save-session | complete | ignore
+    for action in $actions {
+      let result = (zellij -s $session action ...$action.args | complete)
+      let failure = (action_failure $session $action.name $result)
+      if $failure != null {
+        $failures ++= [$failure]
+      }
+    }
   }
 
-  let count = ($sessions | length)
-  let suffix = if $count == 1 { "" } else { "s" }
-  let msg = $"Reloaded ($count) Zellij session($suffix)"
-  if ($env.ZELLIJ? != null) {
-    zellij prompt notify $msg --timeout 2s | complete | ignore
+  let message = if ($failures | is-empty) {
+    "Reload actions succeeded in all active Zellij sessions"
   } else {
-    print $msg
+    $"Reload issues: ($failures | str join '; ')"
   }
+  report_reload $message
 }
