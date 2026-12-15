@@ -1,4 +1,4 @@
-theme = "tokyo-night-day"
+theme = "neovim-default"
 
 [amane]
 # underwater, grain, soft_value
@@ -24,6 +24,22 @@ small = 2
 compact = 3
 normal = 4
 large = 8
+
+[palettes.gothicana]
+fg = "#ABADB4"
+blue = "#6C7793"
+magenta = "#9D71A7"
+red = "#FF6962"
+green = "#899586"
+yellow = "#FFB346"
+cyan = "#ABADB4"
+bg = "#18171D"
+cursor = "#ABADB4"
+cursor_text = "#18171D"
+selection = "#3D3C41"
+black = "#2A2A2F"
+white = "#DCCCEC"
+bright_black = "#7D7094"
 
 [palettes.tokyo-night-day]
 fg = "#3760bf"

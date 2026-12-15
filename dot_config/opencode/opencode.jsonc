@@ -2,6 +2,10 @@
   "$schema": "https://opencode.ai/config.json",
 
   "default_agent": "delegate",
+  "agents": {
+    "build": { "disabled": true },
+    "exoskeleton": { "hidden": true }
+  },
 
   // Trigger auto-compaction once the conversation reaches 30% of the model window.
   "compaction": {

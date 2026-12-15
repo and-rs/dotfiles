@@ -139,10 +139,6 @@ keybinds clear-defaults=true {
             SwitchToMode "Normal"
             MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload "flash search"; }
         }
-        bind "v" {
-            SwitchToMode "Normal"
-            Run {{ $nu | quote }} "-n" {{ $keys | quote }} "edit_scrollback" {{ $editor | quote }} { background true; }
-        }
         bind "y" { Copy; }
         bind "Enter" { Copy; ScrollToBottom; SwitchToMode "Normal"; }
     }
@@ -185,7 +181,8 @@ terminal {
     underline_thickness 1
 
     {{- else if eq .chezmoi.os "linux" }}
-    font_size 15
+    font "Rec Mono Casual"
+    font_size 13
     line_height 1.2
     copy_keys "Alt c" "Ctrl Shift c"
     paste_keys "Alt v" "Ctrl Shift v" "Shift Insert"
