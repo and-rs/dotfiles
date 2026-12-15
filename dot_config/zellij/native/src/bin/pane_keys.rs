@@ -1,4 +1,4 @@
-use dotfiles_zellij_plugins::pane_overlay_coords;
+use dotfiles_zellij_plugins::{FlashLaunch, PaneBounds, FLASH_LAUNCH};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use zellij_tile::prelude::actions::Action;
@@ -16,7 +16,6 @@ struct PaneKeys {
     panes: PaneManifest,
     panes_received: bool,
     pending_reload: Option<ReloadRequest>,
-    refresh_flash_on_open: bool,
     pending_close_prompts: BTreeMap<u64, PaneId>,
     swap: Option<Swap>,
     swap_generation: u64,
@@ -37,6 +36,7 @@ impl ZellijPlugin for PaneKeys {
         ]);
         request_permission(&[
             PermissionType::ReadApplicationState,
+            PermissionType::ReadPaneContents,
             PermissionType::ChangeApplicationState,
             PermissionType::WriteToStdin,
             PermissionType::RunActionsAsUser,
@@ -212,7 +212,6 @@ impl PaneKeys {
         }
 
         let resident_plugins_requested = self.reload_layout_plugins();
-        self.refresh_flash_on_open = true;
         if let Some(flash_url) = self.flash_url() {
             for id in suppressed_flash_ids(&self.panes, &flash_url) {
                 close_pane_with_id(PaneId::Plugin(id));
@@ -228,49 +227,51 @@ impl PaneKeys {
     }
 
     /// Opens Flash at the focused terminal's content rectangle on the first frame.
-    fn launch_flash(&mut self, start_search: bool) {
-        let Ok((tab, PaneId::Terminal(source))) = get_focused_pane_info() else {
+    fn launch_flash(&self, start_search: bool) {
+        let Ok((tab_id, source @ PaneId::Terminal(source_pane))) = get_focused_pane_info() else {
             return;
         };
-        let coords = self
-            .panes
-            .panes
-            .get(&tab)
-            .and_then(|panes| {
-                panes
-                    .iter()
-                    .find(|pane| !pane.is_plugin && pane.id == source)
-            })
-            .and_then(pane_overlay_coords);
-        let (Some(coords), Some(flash_url)) = (coords, self.flash_url()) else {
+        let Some(flash_url) = self.flash_url() else {
+            self.notify("Flash could not locate its plugin.");
             return;
         };
-        let mode = if start_search { "search" } else { "browse" };
-        let configuration = BTreeMap::from([
-            ("source_pane".to_owned(), source.to_string()),
-            ("mode".to_owned(), mode.to_owned()),
-        ]);
-        if !self.refresh_flash_on_open {
-            open_plugin_pane_floating(&flash_url, configuration, Some(coords), BTreeMap::new());
+        let Ok(mut viewport) = get_pane_scrollback(source, false) else {
+            self.notify("Flash could not read the terminal viewport.");
+            return;
+        };
+        let Some(bounds) = get_pane_info(source)
+            .as_ref()
+            .and_then(PaneBounds::from_pane)
+        else {
+            return;
+        };
+        if get_focused_pane_info().ok() != Some((tab_id, source)) {
             return;
         }
+        viewport.selected_text = None;
+        let request = FlashLaunch {
+            tab_id,
+            source_pane,
+            start_search,
+            bounds,
+            viewport,
+        };
+        let Ok(snapshot) = serde_json::to_string(&request) else {
+            self.notify("Flash could not prepare the terminal snapshot.");
+            return;
+        };
 
-        // The floating-pane shim has no cache option. This launch preserves the config and bounds
-        // while replacing Zellij's cached module. Later opens use the ordinary floating-pane shim.
-        self.refresh_flash_on_open = false;
-        pipe_message_to_plugin(MessageToPlugin {
-            plugin_url: Some(flash_url),
-            plugin_config: configuration,
-            message_name: "flash_refresh".to_owned(),
-            new_plugin_args: Some(NewPluginArgs {
-                should_float: Some(true),
-                skip_cache: true,
-                should_focus: Some(true),
-                ..Default::default()
-            }),
-            floating_pane_coordinates: Some(coords),
-            ..Default::default()
-        });
+        let caller = get_pane_info(PaneId::Plugin(get_plugin_ids().plugin_id)).unwrap_or_default();
+        let (row, column) = bounds.popup_offset(&caller);
+        open_plugin_popup_with_options(
+            flash_url,
+            BTreeMap::from([(FLASH_LAUNCH.to_owned(), snapshot)]),
+            row,
+            column,
+            bounds.width,
+            bounds.height,
+            PopupOptions::default().outside_click(OutsideClick::Close),
+        );
     }
 
     fn flash_url(&self) -> Option<String> {

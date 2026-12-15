@@ -551,6 +551,8 @@ dependencies = [
 name = "dotfiles_zellij_plugins"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "zellij-tile",
 ]
 
