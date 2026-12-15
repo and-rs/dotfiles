@@ -1,6 +1,7 @@
 set shell := ["nu", "-c"]
 
 rofi_native := "dot_config/rofi/native"
+amane := "dot_config/amane"
 zellij_native := "dot_config/zellij/native"
 zellij_plugins := "dot_config/zellij/plugins/bin"
 zellij_wasm := "wasm32-wasip1"
@@ -21,6 +22,13 @@ rofi_bench runs="7":
 rofi_check: rofi_build
   python3 {{rofi_native}}/test_menu.py
   python3 {{rofi_native}}/test_capture.py
+
+# Install editor tools for stable and Amane, plus Zellij's WebAssembly target.
+rust_setup:
+  rustup toolchain install stable --no-update --no-self-update --profile minimal
+  rustup component add --toolchain stable rust-analyzer rust-src rustfmt clippy
+  rustup target add --toolchain stable {{zellij_wasm}}
+  cd {{amane}}; rustup toolchain install --no-update --no-self-update
 
 zellij_build:
   let cargo_home = ($env.CARGO_HOME? | default ($env.HOME | path join ".cargo")); \
