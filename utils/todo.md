@@ -4,6 +4,9 @@
 - [ ] session picker lists panes, not scoped to tabs
 - [ ] session picker should try to place the cursor in the current session (likely up to fzf capability)
 - [ ] zellij popups are rather ugly and closing tabs takes enter and confirmation, not y
+- [ ] zellij flash yanking is now not working
+- [ ] zellij flash doesn't take into account wrapped lines properly
+- [ ] zellij respawn doesn't seem intentional and is hard to predict/control
 
 # Forgit TODO
 
