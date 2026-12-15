@@ -1,3 +1,9 @@
+# zellij todo
+
+- [x] unable to close error tabs (ERROR IN PLUGIN, failed to load plugin from disk)
+- [ ] session picker lists panes, not scoped to tabs
+- [ ] session picker should try to place the cursor in the current session (likely up to fzf capability)
+
 # Forgit TODO
 
 - [x] Include partially staged files in `gd` and preserve quoted filenames in `gd` and `gds`.

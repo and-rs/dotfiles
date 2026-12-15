@@ -4,6 +4,8 @@
 
 - If you are in PLAN MODE, and the user says "analyze" or "take a look", be descriptive, NOT prescriptive, the user is not looking for solutions. It's looking for explanations.
 
+- Build the real implementation in small, usable increments, including in development and staging. Use names and structure you’d keep from the first increment. Don’t create a throwaway version with placeholder names or duplicate setup just to prove the feature works before building it for real. Verify each increment through its intended entry point with a focused check or a test worth keeping.
+
 - Do not update the root `README.md` unless the user explicitly requests it.
 
 - For independent parallel work, use Worktrunk (`wt`) to manage Git worktrees at `~/Worktrees/<repo>/<branch>` (branch names sanitized by Worktrunk). Reuse existing worktrees; don't create duplicate clones or switch branches beneath another active session.
