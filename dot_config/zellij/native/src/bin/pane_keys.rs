@@ -1,9 +1,12 @@
+use dotfiles_zellij_plugins::pane_overlay_coords;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
 
 const SWAP_TAG: &str = "tab_swap";
+const RELOAD_PIPE: &str = "pane_keys_reload_handshake";
+const BUILD_ID: &str = concat!("PANE_KEYS_BUILD_ID=", env!("PANE_KEYS_BUILD_ID"));
 
 #[derive(Default)]
 struct PaneKeys {
@@ -11,7 +14,10 @@ struct PaneKeys {
     pending: Vec<KeyAction>,
     tabs: Vec<Tab>,
     panes: PaneManifest,
-    pending_plugin_reload: bool,
+    panes_received: bool,
+    pending_reload: Option<ReloadRequest>,
+    refresh_flash_on_open: bool,
+    pending_close_prompts: BTreeMap<u64, PaneId>,
     swap: Option<Swap>,
     swap_generation: u64,
 }
@@ -25,6 +31,9 @@ impl ZellijPlugin for PaneKeys {
             EventType::TabUpdate,
             EventType::PaneUpdate,
             EventType::ActionComplete,
+            EventType::ConfigWasWrittenToDisk,
+            EventType::FailedToWriteConfigToDisk,
+            EventType::PromptResult,
         ]);
         request_permission(&[
             PermissionType::ReadApplicationState,
@@ -34,6 +43,7 @@ impl ZellijPlugin for PaneKeys {
             PermissionType::Reconfigure,
             PermissionType::ReadCliPipes,
             PermissionType::MessageAndLaunchOtherPlugins,
+            PermissionType::OpenTerminalsOrPlugins,
         ]);
     }
 
@@ -44,9 +54,10 @@ impl ZellijPlugin for PaneKeys {
                 set_selectable(false);
                 hide_self();
                 let pending = std::mem::take(&mut self.pending);
-                if status == PermissionStatus::Granted {
-                    for action in pending {
-                        self.apply(action);
+                for action in pending {
+                    match status {
+                        PermissionStatus::Granted => self.apply(action),
+                        PermissionStatus::Denied => self.deny(action),
                     }
                 }
             }
@@ -61,10 +72,25 @@ impl ZellijPlugin for PaneKeys {
             }
             Event::PaneUpdate(panes) => {
                 self.panes = panes;
-                if self.pending_plugin_reload {
-                    self.pending_plugin_reload = false;
-                    self.reload_layout_plugins();
+                if !std::mem::replace(&mut self.panes_received, true)
+                    && self.pending_reload.is_some()
+                {
+                    reload_config_file();
                 }
+            }
+            // Zellij also emits this event when reloading leaves the config unchanged.
+            Event::ConfigWasWrittenToDisk if self.panes_received => {
+                if let Some(request) = self.pending_reload.take() {
+                    self.finish_reload(request);
+                }
+            }
+            Event::FailedToWriteConfigToDisk(_) if self.panes_received => {
+                if let Some(request) = self.pending_reload.take() {
+                    reply(&request.pipe_id, "config_reload_failed", 1);
+                }
+            }
+            Event::PromptResult(request_id, result) => {
+                self.finish_close_prompt(request_id, result);
             }
             Event::ActionComplete(_, _, context) => self.complete_swap(&context),
             _ => {}
@@ -73,6 +99,24 @@ impl ZellijPlugin for PaneKeys {
     }
 
     fn pipe(&mut self, message: PipeMessage) -> bool {
+        if message.name == RELOAD_PIPE {
+            if message.payload.is_none() {
+                return false;
+            }
+            let Some(request) = reload_request(&message) else {
+                if let PipeSource::Cli(pipe_id) = &message.source {
+                    reply(pipe_id, "invalid_reload_request", 2);
+                }
+                return false;
+            };
+            block_cli_pipe_input(&request.pipe_id);
+            match self.permission {
+                Some(PermissionStatus::Granted) => self.apply(KeyAction::Reload(request)),
+                Some(PermissionStatus::Denied) => self.deny(KeyAction::Reload(request)),
+                None => self.pending.push(KeyAction::Reload(request)),
+            }
+            return false;
+        }
         let Some(action) = parse_message(&message) else {
             return false;
         };
@@ -91,6 +135,8 @@ impl PaneKeys {
         match action {
             KeyAction::Pane(action, direction) => action.apply(direction),
             KeyAction::Swap(digit) => self.start_swap(digit),
+            KeyAction::Flash(start_search) => self.launch_flash(start_search),
+            KeyAction::ClosePane => self.request_close_pane(),
             KeyAction::ToggleFullscreen => {
                 if let Ok((tab_position, _)) = get_focused_pane_info() {
                     if self
@@ -103,24 +149,149 @@ impl PaneKeys {
                     }
                 }
             }
-            KeyAction::Reload(config) => {
-                if !config.trim().is_empty() {
-                    reconfigure(config, false);
-                }
-                if self.panes.panes.is_empty() {
-                    self.pending_plugin_reload = true;
-                } else {
-                    self.reload_layout_plugins();
-                }
-            }
+            KeyAction::Reload(request) => self.reload(request),
         }
     }
 
-    fn reload_layout_plugins(&self) {
-        let own_id = get_plugin_ids().plugin_id;
-        for plugin_id in reloadable_layout_plugin_ids(&self.panes, own_id) {
-            reload_plugin_with_id(plugin_id);
+    fn deny(&self, action: KeyAction) {
+        if let KeyAction::Reload(request) = action {
+            reply(&request.pipe_id, "permission_denied", 1);
         }
+    }
+
+    fn reload(&mut self, request: ReloadRequest) {
+        if request.expected_build_id != BUILD_ID {
+            reply(&request.pipe_id, "build_mismatch", 2);
+            return;
+        }
+        if self.pending_reload.is_some() {
+            reply(&request.pipe_id, "reload_in_progress", 1);
+            return;
+        }
+        self.pending_reload = Some(request);
+        if self.panes_received {
+            reload_config_file();
+        }
+    }
+
+    fn request_close_pane(&mut self) {
+        let Ok((_, pane_id)) = get_focused_pane_info() else {
+            self.notify("Could not identify the focused pane; nothing was closed.");
+            return;
+        };
+
+        let request_id = prompt(
+            PromptRequest::confirm("Close this pane?")
+                .yes("Close")
+                .no("Cancel")
+                .placement(PromptPlacement::Center)
+                .capture_all_keys(true),
+        );
+        self.pending_close_prompts.insert(request_id, pane_id);
+    }
+
+    fn finish_close_prompt(&mut self, request_id: u64, result: PromptResult) {
+        if let Some(pane_id) =
+            confirmed_close_target(&mut self.pending_close_prompts, request_id, result)
+        {
+            close_pane_with_id(pane_id);
+        }
+    }
+
+    fn notify(&self, message: &str) {
+        let _ = prompt(PromptRequest::notify(message.to_owned()));
+    }
+
+    fn finish_reload(&mut self, request: ReloadRequest) {
+        let config = read_config();
+        if config.config_file_path.as_deref() != Some(request.expected_config_path.as_str())
+            || !has_live_reload_binding(&config)
+        {
+            reply(&request.pipe_id, "config_not_verified", 1);
+            return;
+        }
+
+        let resident_plugins_requested = self.reload_layout_plugins();
+        self.refresh_flash_on_open = true;
+        if let Some(flash_url) = self.flash_url() {
+            for id in suppressed_flash_ids(&self.panes, &flash_url) {
+                close_pane_with_id(PaneId::Plugin(id));
+            }
+        }
+        reply(
+            &request.pipe_id,
+            &format!(
+                "build_id = \"{BUILD_ID}\"\nresident_plugins_requested = {resident_plugins_requested}"
+            ),
+            0,
+        );
+    }
+
+    /// Opens Flash at the focused terminal's content rectangle on the first frame.
+    fn launch_flash(&mut self, start_search: bool) {
+        let Ok((tab, PaneId::Terminal(source))) = get_focused_pane_info() else {
+            return;
+        };
+        let coords = self
+            .panes
+            .panes
+            .get(&tab)
+            .and_then(|panes| {
+                panes
+                    .iter()
+                    .find(|pane| !pane.is_plugin && pane.id == source)
+            })
+            .and_then(pane_overlay_coords);
+        let (Some(coords), Some(flash_url)) = (coords, self.flash_url()) else {
+            return;
+        };
+        let mode = if start_search { "search" } else { "browse" };
+        let configuration = BTreeMap::from([
+            ("source_pane".to_owned(), source.to_string()),
+            ("mode".to_owned(), mode.to_owned()),
+        ]);
+        if !self.refresh_flash_on_open {
+            open_plugin_pane_floating(&flash_url, configuration, Some(coords), BTreeMap::new());
+            return;
+        }
+
+        // The floating-pane shim has no cache option. This launch preserves the config and bounds
+        // while replacing Zellij's cached module. Later opens use the ordinary floating-pane shim.
+        self.refresh_flash_on_open = false;
+        pipe_message_to_plugin(MessageToPlugin {
+            plugin_url: Some(flash_url),
+            plugin_config: configuration,
+            message_name: "flash_refresh".to_owned(),
+            new_plugin_args: Some(NewPluginArgs {
+                should_float: Some(true),
+                skip_cache: true,
+                should_focus: Some(true),
+                ..Default::default()
+            }),
+            floating_pane_coordinates: Some(coords),
+            ..Default::default()
+        });
+    }
+
+    fn flash_url(&self) -> Option<String> {
+        let own_id = get_plugin_ids().plugin_id;
+        self.panes
+            .panes
+            .values()
+            .flatten()
+            .find(|pane| pane.is_plugin && pane.id == own_id)
+            .and_then(|pane| pane.plugin_url.as_deref())
+            .and_then(|url| url.strip_suffix("/pane_keys.wasm"))
+            .map(|dir| format!("{dir}/flash.wasm"))
+    }
+
+    fn reload_layout_plugins(&self) -> usize {
+        let own_id = get_plugin_ids().plugin_id;
+        let plugin_ids = reloadable_layout_plugin_ids(&self.panes, own_id);
+        for plugin_id in &plugin_ids {
+            reload_plugin_with_id(*plugin_id);
+        }
+        plugin_ids.len()
     }
 
     fn start_swap(&mut self, digit: usize) {
@@ -168,17 +339,69 @@ impl PaneKeys {
     }
 }
 
+fn reply(pipe_id: &str, output: &str, exit_code: i32) {
+    cli_pipe_output(pipe_id, output);
+    set_cli_pipe_exit_code(pipe_id, exit_code);
+    unblock_cli_pipe_input(pipe_id);
+}
+
+fn reload_request(message: &PipeMessage) -> Option<ReloadRequest> {
+    let PipeSource::Cli(pipe_id) = &message.source else {
+        return None;
+    };
+    if message.payload.as_deref() != Some("reload") {
+        return None;
+    }
+    let expected_build_id = message.args.get("build_id")?;
+    let fingerprint = expected_build_id.strip_prefix("PANE_KEYS_BUILD_ID=")?;
+    if fingerprint.len() != 32 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let expected_config_path = message.args.get("config_path")?;
+    if expected_config_path.is_empty() {
+        return None;
+    }
+    Some(ReloadRequest {
+        pipe_id: pipe_id.clone(),
+        expected_build_id: expected_build_id.clone(),
+        expected_config_path: expected_config_path.clone(),
+    })
+}
+
+fn has_live_reload_binding(config: &ConfigSnapshot) -> bool {
+    config.keybindings.iter().any(|binding| {
+        binding.mode == InputMode::Tmux
+            && binding.key.bare_key == BareKey::Char('r')
+            && binding.key.key_modifiers.is_empty()
+            && !binding.unbound
+            && binding
+                .actions
+                .iter()
+                .any(|action| action.contains("reload") && action.contains("zellij_keys"))
+    })
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum KeyAction {
     Pane(PaneAction, Direction),
     ToggleFullscreen,
     /// A Move mode digit: the 1-based position of the tab to swap with.
     Swap(usize),
-    /// Reapply `config.kdl` live and reload layout plugins (such as `bar.wasm`) across all tabs.
-    Reload(String),
+    /// Open Flash on the focused terminal; `true` starts in search mode.
+    Flash(bool),
+    ClosePane,
+    /// Reload the deployed config and report verified runtime readiness to this CLI pipe.
+    Reload(ReloadRequest),
 }
 
 #[derive(Debug, PartialEq, Eq)]
+struct ReloadRequest {
+    pipe_id: String,
+    expected_build_id: String,
+    expected_config_path: String,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum PaneAction {
     Focus,
     Resize,
@@ -186,27 +409,36 @@ enum PaneAction {
 
 impl PaneAction {
     fn apply(self, direction: Direction) {
-        let Ok((_, pane @ PaneId::Terminal(_))) = get_focused_pane_info() else {
+        let Ok((_, pane)) = get_focused_pane_info() else {
             return;
         };
 
-        let in_editor = get_pane_running_command(pane)
-            .ok()
-            .and_then(|args| args.into_iter().next())
-            .is_some_and(|command| is_editor(&command));
+        let in_editor = match pane {
+            PaneId::Terminal(_) => get_pane_running_command(pane)
+                .ok()
+                .and_then(|args| args.into_iter().next())
+                .is_some_and(|command| is_editor(&command)),
+            PaneId::Plugin(_) => false,
+        };
 
-        if in_editor {
-            write_to_pane_id(self.editor_bytes(direction), pane);
-        } else {
-            match self {
-                Self::Focus => move_focus(direction),
-                Self::Resize => {
-                    resize_pane_with_id(
-                        ResizeStrategy::new(Resize::Increase, Some(direction)),
-                        pane,
-                    );
-                }
+        match self.route(pane, in_editor) {
+            PaneActionRoute::Editor => write_to_pane_id(self.editor_bytes(direction), pane),
+            PaneActionRoute::Focus => move_focus(direction),
+            PaneActionRoute::Resize => {
+                resize_pane_with_id(ResizeStrategy::new(Resize::Increase, Some(direction)), pane);
             }
+            PaneActionRoute::NoOp => {}
+        }
+    }
+
+    fn route(self, pane: PaneId, in_editor: bool) -> PaneActionRoute {
+        if in_editor && matches!(pane, PaneId::Terminal(_)) {
+            return PaneActionRoute::Editor;
+        }
+        match (self, pane) {
+            (Self::Focus, _) => PaneActionRoute::Focus,
+            (Self::Resize, PaneId::Terminal(_)) => PaneActionRoute::Resize,
+            (Self::Resize, PaneId::Plugin(_)) => PaneActionRoute::NoOp,
         }
     }
 
@@ -222,6 +454,23 @@ impl PaneAction {
             Self::Resize => vec![b'\x1b', key],
         }
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PaneActionRoute {
+    Editor,
+    Focus,
+    Resize,
+    NoOp,
+}
+
+fn confirmed_close_target(
+    pending: &mut BTreeMap<u64, PaneId>,
+    request_id: u64,
+    result: PromptResult,
+) -> Option<PaneId> {
+    let pane_id = pending.remove(&request_id)?;
+    matches!(result, PromptResult::Confirmed(true)).then_some(pane_id)
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -287,17 +536,15 @@ fn swap_context(generation: u64) -> BTreeMap<String, String> {
 }
 
 fn parse_message(message: &PipeMessage) -> Option<KeyAction> {
-    if message.name == "pane_keys_reload" {
-        return Some(KeyAction::Reload(
-            message.payload.clone().unwrap_or_default(),
-        ));
-    }
     if message.name != "pane_keys" {
         return None;
     }
     let payload = message.payload.as_deref()?;
     if payload == "toggle_fullscreen" {
         return Some(KeyAction::ToggleFullscreen);
+    }
+    if payload == "close_pane" {
+        return Some(KeyAction::ClosePane);
     }
     let (action, argument) = payload.split_once(' ')?;
     match action {
@@ -310,12 +557,27 @@ fn parse_message(message: &PipeMessage) -> Option<KeyAction> {
             parse_direction(argument)?,
         )),
         "swap" => Some(KeyAction::Swap(parse_digit(argument)?)),
+        "flash" => match argument {
+            "browse" => Some(KeyAction::Flash(false)),
+            "search" => Some(KeyAction::Flash(true)),
+            _ => None,
+        },
         _ => None,
     }
 }
 
+fn suppressed_flash_ids<'a>(
+    manifest: &'a PaneManifest,
+    flash_url: &'a str,
+) -> impl Iterator<Item = u32> + 'a {
+    manifest.panes.values().flatten().filter_map(move |pane| {
+        (pane.is_plugin && pane.is_suppressed && pane.plugin_url.as_deref() == Some(flash_url))
+            .then_some(pane.id)
+    })
+}
+
 /// Unique plugin pane IDs for local `file:` layout plugins (such as `bar.wasm` in every tab),
-/// excluding `pane_keys` itself and `flash.wasm` which are reloaded via `start-or-reload-plugin`.
+/// excluding `pane_keys` itself and ephemeral `flash.wasm` panes.
 fn reloadable_layout_plugin_ids(manifest: &PaneManifest, own_id: u32) -> Vec<u32> {
     manifest
         .panes
@@ -418,6 +680,40 @@ mod tests {
     }
 
     #[test]
+    fn focus_from_plugin_panes_uses_zellij_while_resize_stays_terminal_only() {
+        assert_eq!(
+            PaneAction::Focus.route(PaneId::Plugin(33), false),
+            PaneActionRoute::Focus
+        );
+        assert_eq!(
+            PaneAction::Resize.route(PaneId::Plugin(33), false),
+            PaneActionRoute::NoOp
+        );
+        assert_eq!(
+            PaneAction::Focus.route(PaneId::Terminal(7), true),
+            PaneActionRoute::Editor
+        );
+        assert_eq!(
+            PaneAction::Resize.route(PaneId::Terminal(7), false),
+            PaneActionRoute::Resize
+        );
+    }
+
+    #[test]
+    fn close_prompt_results_are_bound_to_their_request_ids() {
+        let mut pending = BTreeMap::from([(41, PaneId::Terminal(2)), (42, PaneId::Plugin(33))]);
+        assert_eq!(
+            confirmed_close_target(&mut pending, 42, PromptResult::Confirmed(true)),
+            Some(PaneId::Plugin(33))
+        );
+        assert_eq!(
+            confirmed_close_target(&mut pending, 41, PromptResult::Cancelled),
+            None
+        );
+        assert!(pending.is_empty());
+    }
+
+    #[test]
     fn decodes_move_mode_digits_and_rejects_invalid_payloads() {
         assert_eq!(
             parse_message(&message("toggle_fullscreen")),
@@ -440,6 +736,19 @@ mod tests {
             );
         }
         assert_eq!(parse_message(&message("focus Sideways")), None);
+        assert_eq!(
+            parse_message(&message("close_pane")),
+            Some(KeyAction::ClosePane)
+        );
+        assert_eq!(
+            parse_message(&message("flash browse")),
+            Some(KeyAction::Flash(false))
+        );
+        assert_eq!(
+            parse_message(&message("flash search")),
+            Some(KeyAction::Flash(true))
+        );
+        assert_eq!(parse_message(&message("flash other")), None);
     }
 
     #[test]
@@ -610,15 +919,57 @@ mod tests {
     fn decodes_reload_messages_and_selects_layout_plugin_ids() {
         let reload = PipeMessage::new(
             PipeSource::Cli("1".to_owned()),
-            "pane_keys_reload",
-            &Some("theme \"dotfiles\"".to_owned()),
-            &None,
+            RELOAD_PIPE,
+            &Some("reload".to_owned()),
+            &Some(BTreeMap::from([
+                (
+                    "build_id".to_owned(),
+                    "PANE_KEYS_BUILD_ID=0123456789abcdef0123456789abcdef".to_owned(),
+                ),
+                ("config_path".to_owned(), "/tmp/config.kdl".to_owned()),
+            ])),
             false,
         );
         assert_eq!(
-            parse_message(&reload),
-            Some(KeyAction::Reload("theme \"dotfiles\"".to_owned()))
+            reload_request(&reload),
+            Some(ReloadRequest {
+                pipe_id: "1".to_owned(),
+                expected_build_id: "PANE_KEYS_BUILD_ID=0123456789abcdef0123456789abcdef".to_owned(),
+                expected_config_path: "/tmp/config.kdl".to_owned(),
+            })
         );
+        let malformed = PipeMessage::new(
+            PipeSource::Cli("2".to_owned()),
+            RELOAD_PIPE,
+            &Some("reload".to_owned()),
+            &Some(BTreeMap::from([(
+                "build_id".to_owned(),
+                "protocol-v1".to_owned(),
+            )])),
+            false,
+        );
+        assert_eq!(reload_request(&malformed), None);
+
+        let mut config = ConfigSnapshot {
+            config_file_path: Some("/tmp/config.kdl".to_owned()),
+            ..Default::default()
+        };
+        assert!(!has_live_reload_binding(&config));
+        config.keybindings.push(KeybindingEntry {
+            mode: InputMode::Tmux,
+            key: KeyWithModifier::new(BareKey::Char('r')),
+            actions: vec!["Run /config/execs/&zellij_keys reload".to_owned()],
+            source: KeybindingSource::User,
+            unbound: false,
+            preset_actions: None,
+            unsaved: false,
+        });
+        assert!(has_live_reload_binding(&config));
+        config.keybindings[0].actions = vec!["Run some_other_command".to_owned()];
+        assert!(!has_live_reload_binding(&config));
+        config.keybindings[0].actions = vec!["Run /config/execs/&zellij_keys reload".to_owned()];
+        config.keybindings[0].unbound = true;
+        assert!(!has_live_reload_binding(&config));
 
         let plugin_pane = |id: u32, url: Option<&str>| PaneInfo {
             id,
@@ -645,5 +996,32 @@ mod tests {
             .panes
             .insert(1, vec![plugin_pane(7, Some("file:/cfg/bar.wasm"))]);
         assert_eq!(reloadable_layout_plugin_ids(&manifest, 2), vec![4, 7]);
+    }
+
+    #[test]
+    fn flash_cleanup_only_targets_suppressed_panes_at_the_installed_url() {
+        let flash_url = "file:/cfg/flash.wasm";
+        let pane = |id, is_plugin, is_suppressed, url: &str| PaneInfo {
+            id,
+            is_plugin,
+            is_suppressed,
+            plugin_url: Some(url.to_owned()),
+            ..Default::default()
+        };
+        let mut manifest = PaneManifest::default();
+        manifest.panes.insert(
+            0,
+            vec![
+                pane(1, true, true, flash_url),
+                pane(2, true, false, flash_url),
+                pane(3, false, true, flash_url),
+                pane(4, true, true, "file:/other/flash.wasm"),
+                pane(5, true, true, "file:/cfg/pane_keys.wasm"),
+            ],
+        );
+        assert_eq!(
+            suppressed_flash_ids(&manifest, flash_url).collect::<Vec<_>>(),
+            vec![1]
+        );
     }
 }

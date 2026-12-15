@@ -9,7 +9,6 @@ def main [action: string, editor?: string] {
     "new_tab" => { new_tab false }
     "clone_tab" => { new_tab true }
     "edit_scrollback" => { open_scrollback ($editor | default "nvim") }
-    "close_pane" => { close_pane }
     "close_other_panes" => { close_other_panes }
     "paste" => {
       let text = (clip-paste)
@@ -25,14 +24,6 @@ def main [action: string, editor?: string] {
 def confirm [message: string] {
   let answer = (zellij prompt confirm $message --yes Close --no Cancel --at-center --capture-all-keys | complete)
   return ($answer.exit_code == 0)
-}
-
-def close_pane [] {
-  let pane = $env.ZELLIJ_PANE_ID?
-  if $pane == null { return }
-  if (confirm "Close this pane?") {
-    zellij action close-pane --pane-id $pane
-  }
 }
 
 def close_other_panes [] {
@@ -129,6 +120,16 @@ def action_failure [session: string, action: string, result] {
   $"($session): ($action): ($detail)"
 }
 
+def plugin_build_id [path: string] {
+  let marker = (
+    run-external strings $path
+    | lines
+    | where {|line| $line =~ 'PANE_KEYS_BUILD_ID=[0-9a-f]{32}' }
+  )
+  if ($marker | is-empty) { return null }
+  $marker | first | str replace --regex '.*(PANE_KEYS_BUILD_ID=[0-9a-f]{32}).*' '${1}'
+}
+
 def report_reload [message: string] {
   if ($env.ZELLIJ? | default "" | is-not-empty) {
     let result = (zellij prompt notify $message --timeout 5s | complete)
@@ -139,110 +140,120 @@ def report_reload [message: string] {
 }
 
 def reload_sessions [] {
-  report_reload "Reloading Zellij sessions"
+  if ($env.ZELLIJ? | default "" | is-empty) or ($env.ZELLIJ_PANE_ID? | default null) == null {
+    report_reload "Reload failed: run this action from an attached Zellij pane"
+    return
+  }
+
+  let clients = (zellij action list-clients | complete)
+  let client_failure = (action_failure "current session" "list connected clients" $clients)
+  if $client_failure != null {
+    report_reload $"Reload failed: ($client_failure)"
+    return
+  }
+  if ($clients.stdout | str trim | is-empty) {
+    report_reload "Reload failed: the current Zellij session has no connected clients"
+    return
+  }
+
+  let timeout = if (which timeout | is-not-empty) {
+    "timeout"
+  } else if (which gtimeout | is-not-empty) {
+    "gtimeout"
+  } else {
+    null
+  }
+  if $timeout == null {
+    report_reload "Reload failed: install timeout (or gtimeout) for a bounded plugin handshake"
+    return
+  }
+  if (which realpath | is-empty) or (which strings | is-empty) {
+    report_reload "Reload failed: realpath and strings are required to verify the deployed plugin"
+    return
+  }
 
   let zellij_dir = ($env.HOME | path join ".config" "zellij")
-  let plugins_dir = ($zellij_dir | path join "plugins" "bin")
-  let config_path = ($zellij_dir | path join "config.kdl")
-  let pane_keys = $"file:($plugins_dir | path join 'pane_keys.wasm')"
-  let flash = $"file:($plugins_dir | path join 'flash.wasm')"
-
-  let listed = (zellij list-sessions --no-formatting | complete)
-  if $listed.exit_code != 0 {
-    let failure = (action_failure "Zellij" "list sessions" $listed)
-    report_reload $"Reload failed: ($failure)"
+  let plugin_file = ($zellij_dir | path join "plugins" "bin" "pane_keys.wasm")
+  let config_file = ($zellij_dir | path join "config.kdl")
+  if not ($plugin_file | path exists) {
+    report_reload $"Reload failed: deployed plugin is missing at ($plugin_file)"
+    return
+  }
+  if not ($config_file | path exists) {
+    report_reload $"Reload failed: deployed config is missing at ($config_file)"
     return
   }
 
-  let sessions = (
-    $listed.stdout
-    | lines
-    | where {|line| ($line | str trim | is-not-empty) and (not ($line | str contains "(EXITED")) }
-    | each {|line| $line | split row " [" | first | str trim }
-    | where {|name| $name | is-not-empty }
-  )
-  if ($sessions | is-empty) {
-    report_reload "No active Zellij sessions to reload"
+  let canonical_plugin = (realpath $plugin_file | complete)
+  let plugin_failure = (action_failure "current session" "resolve pane_keys plugin path" $canonical_plugin)
+  if $plugin_failure != null {
+    report_reload $"Reload failed: ($plugin_failure)"
+    return
+  }
+  let plugin_path = ($canonical_plugin.stdout | str trim)
+  let config_path = ($config_file | path expand)
+  let build_id = (plugin_build_id $plugin_path)
+  if $build_id == null {
+    report_reload "Reload failed: deployed pane_keys.wasm has no build identity; rebuild it first"
+    return
+  }
+  let plugin_url = $"file:($plugin_path)"
+
+  report_reload "Reloading live config in the current Zellij session"
+  let started = (zellij action start-or-reload-plugin $plugin_url | complete)
+  let start_failure = (action_failure "current session" "reload pane_keys" $started)
+  if $start_failure != null {
+    report_reload $"Reload failed: ($start_failure)"
     return
   }
 
-  mut actions = [
-    {name: "pane_keys reload" args: [start-or-reload-plugin $pane_keys]}
-    {name: "flash reload" args: [start-or-reload-plugin $flash]}
+  let pipe_args = [
+    "--signal=TERM"
+    "--kill-after=1s"
+    "20s"
+    "zellij"
+    "action"
+    "pipe"
+    "--plugin"
+    $plugin_url
+    "--name"
+    "pane_keys_reload_handshake"
+    "--args"
+    $"build_id=($build_id),config_path=($config_path)"
+    "--"
+    "reload"
   ]
-  let config_error = try {
-    let text = (open --raw $config_path | into string)
-    $actions ++= [{name: "config reconfigure" args: [pipe "--name" pane_keys_reload "--plugin" $pane_keys "--" $text]}]
-    null
-  } catch {|error|
-    $"Cannot read ($config_path): ($error.msg)"
-  }
-  mut failures = ([$config_error] | compact)
-  let layout_result = try {
-    {layout: (tab_layout) error: null}
-  } catch {|error|
-    {layout: null error: $"Cannot load tab layout: ($error.msg)"}
-  }
-  $failures ++= ([$layout_result.error] | compact)
-
-  for session in $sessions {
-    for action in $actions {
-      let result = (zellij -s $session action ...$action.args | complete)
-      let failure = (action_failure $session $action.name $result)
-      if $failure != null {
-        $failures ++= [$failure]
+  let response = (run-external $timeout ...$pipe_args | complete)
+  let response_text = ($response.stdout | str trim)
+  if $response.exit_code != 0 {
+    let message = if $response.exit_code in [124 137] {
+      "Reload unverified: no completed plugin reply within 20s; check for a pending permission request."
+    } else {
+      match $response_text {
+        "permission_denied" => { "Reload denied by Zellij: review the plugin permission request" }
+        "build_mismatch" => { $"Reload failed: the running pane_keys build does not match ($build_id); retry prefix+r" }
+        "config_not_verified" => { "Reload failed: the current session did not read back the deployed config and Tmux+r binding" }
+        "config_reload_failed" => { "Reload failed: Zellij could not read or parse the deployed config; the previous runtime config remains active" }
+        "reload_in_progress" => { "Reload already in progress in this session" }
+        _ => { $"Reload failed: (action_failure 'current session' 'plugin reload handshake' $response)" }
       }
     }
-
-    if $layout_result.layout != null {
-      let listed_tabs = (zellij -s $session action list-tabs --json | complete)
-      let list_failure = (action_failure $session "list tabs" $listed_tabs)
-      if $list_failure != null {
-        $failures ++= [$list_failure]
-      } else {
-        let tabs = try { $listed_tabs.stdout | from json } catch { [] }
-        if ($tabs | is-empty) {
-          $failures ++= [$"($session): list tabs returned no tabs"]
-        } else {
-          let active_tab = ($tabs | where active | get -o 0.tab_id)
-          for tab in $tabs {
-            let switched = (zellij -s $session action go-to-tab-by-id $tab.tab_id | complete)
-            let select_failure = (action_failure $session $"select tab ($tab.tab_id)" $switched)
-            if $select_failure != null {
-              $failures ++= [$select_failure]
-              continue
-            }
-
-            let overridden = (
-              zellij -s $session action override-layout
-                --layout-string $layout_result.layout
-                --apply-only-to-active-tab
-                --retain-existing-terminal-panes
-                --retain-existing-plugin-panes
-              | complete
-            )
-            let failure = (action_failure $session $"rebuild tab ($tab.tab_id)" $overridden)
-            $failures ++= ([$failure] | compact)
-          }
-
-          if $active_tab != null {
-            let restored = (zellij -s $session action go-to-tab-by-id $active_tab | complete)
-            let failure = (action_failure $session "restore active tab" $restored)
-            $failures ++= ([$failure] | compact)
-          }
-        }
-      }
-    }
-
-    let saved = (zellij -s $session action save-session | complete)
-    let failure = (action_failure $session "save session" $saved)
-    $failures ++= ([$failure] | compact)
+    report_reload $message
+    return
   }
 
-  let message = if ($failures | is-empty) {
-    "Reload actions succeeded in all active Zellij sessions"
-  } else {
-    $"Reload issues: ($failures | str join '; ')"
+  let result = (try { $response_text | from toml } catch { {} })
+  let requested_plugins = $result.resident_plugins_requested?
+  if $result.build_id? != $build_id or ($requested_plugins | describe) != "int" or $requested_plugins < 0 {
+    report_reload $"Reload unverified: unexpected plugin reply: ($response_text)"
+    return
   }
-  report_reload $message
+
+  let current_marker = (plugin_build_id $plugin_path)
+  if $current_marker != $build_id {
+    report_reload "Reload unverified: pane_keys.wasm changed during reload; run prefix+r again"
+    return
+  }
+
+  report_reload $"Reload verified: pane_keys ($build_id), permissions granted, live config read back; resident plugin reloads requested: ($requested_plugins), completion is not exposed by Zellij"
 }

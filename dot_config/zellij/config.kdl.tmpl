@@ -12,7 +12,6 @@
 {{- $keys := joinPath $execs "&zellij_keys" -}}
 {{- $session_picker := joinPath .chezmoi.homeDir ".config/zellij/session_picker" -}}
 {{- $pane_keys := joinPath .chezmoi.homeDir ".config/zellij/plugins/bin/pane_keys.wasm" -}}
-{{- $flash := joinPath .chezmoi.homeDir ".config/zellij/plugins/bin/flash.wasm" -}}
 {{- $palette := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
 
 default_shell {{ $nu | quote }}
@@ -62,7 +61,7 @@ keybinds clear-defaults=true {
         bind "\\" { SwitchToMode "Normal"; NewPane "Right"; }
         bind "-" { SwitchToMode "Normal"; NewPane "Down"; }
         bind "m" "Ctrl m" "Enter" { SwitchToMode "Normal"; MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload "toggle_fullscreen"; }; }
-        bind "x" { SwitchToMode "Normal"; Run {{ $nu | quote }} "-n" {{ $keys | quote }} "close_pane" { background true; }; }
+        bind "x" { SwitchToMode "Normal"; MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload "close_pane"; }; }
         bind "g" { SwitchToMode "Locked"; }
         bind "l" { SwitchToMode "Session"; }
         bind "a" {
@@ -97,19 +96,11 @@ keybinds clear-defaults=true {
         bind "Ctrl s" { SwitchToMode "Normal"; Run {{ $zellij | quote }} "action" "save-session" { background true; }; }
         bind "v" {
             SwitchToMode "Normal"
-            MessagePlugin {{ printf "file:%s" $flash | quote }} { name "flash"; payload "browse"; }
-            LaunchOrFocusPlugin {{ printf "file:%s" $flash | quote }} {
-                floating true
-                move_to_focused_tab true
-            }
+            MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload "flash browse"; }
         }
         bind "s" {
             SwitchToMode "Normal"
-            MessagePlugin {{ printf "file:%s" $flash | quote }} { name "flash"; payload "search"; }
-            LaunchOrFocusPlugin {{ printf "file:%s" $flash | quote }} {
-                floating true
-                move_to_focused_tab true
-            }
+            MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload "flash search"; }
         }
         bind "/" { SwitchToMode "EnterSearch"; SearchInput 0; }
         bind "," { SwitchToMode "RenameTab"; TabNameInput 0; }
@@ -146,11 +137,7 @@ keybinds clear-defaults=true {
         bind "/" { SwitchToMode "EnterSearch"; SearchInput 0; }
         bind "s" {
             SwitchToMode "Normal"
-            MessagePlugin {{ printf "file:%s" $flash | quote }} { name "flash"; payload "search"; }
-            LaunchOrFocusPlugin {{ printf "file:%s" $flash | quote }} {
-                floating true
-                move_to_focused_tab true
-            }
+            MessagePlugin {{ printf "file:%s" $pane_keys | quote }} { name "pane_keys"; payload "flash search"; }
         }
         bind "v" {
             SwitchToMode "Normal"
@@ -177,7 +164,6 @@ keybinds clear-defaults=true {
 
 load_plugins {
     {{ printf "file:%s" $pane_keys | quote }}
-    {{ printf "file:%s" $flash | quote }}
 }
 
 terminal {

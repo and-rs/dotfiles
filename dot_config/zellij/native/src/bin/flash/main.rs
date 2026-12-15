@@ -1,7 +1,8 @@
 mod search;
 mod view;
 
-use std::collections::{BTreeMap, HashMap};
+use dotfiles_zellij_plugins::pane_overlay_coords;
+use std::collections::BTreeMap;
 use std::io::{self, Write as _};
 use zellij_tile::prelude::*;
 
@@ -13,18 +14,21 @@ const STATUS_CLEAR_DELAY_SECS: f64 = 1.0;
 /// Boundary separating short lazy-load / animation timers from 1-second status-clear timers.
 const STATUS_TIMER_MIN_SECS: f64 = 0.5;
 
+#[derive(Clone, Copy)]
+struct OpenRequest {
+    start_search: bool,
+    source_pane: u32,
+}
+
 #[derive(Default)]
 struct Flash {
     own_plugin_id: Option<u32>,
     permission: Option<PermissionStatus>,
-    pending_open: Option<bool>,
-    active_tab: Option<usize>,
-    pane_manifest: Option<PaneManifest>,
-    last_focused_terminal: HashMap<usize, u32>,
+    pending_open: Option<OpenRequest>,
     source_pane: Option<u32>,
+    pane_manifest: Option<PaneManifest>,
     overlay_coords: Option<FloatingPaneCoordinates>,
     full_loaded: bool,
-    needs_geometry: bool,
     seen_visible: bool,
     pending_lazy_load: bool,
     /// Short timers (lazy-load or scroll ticks) orphaned by eager scrollback loads or session resets.
@@ -44,14 +48,23 @@ register_plugin!(Flash);
 impl ZellijPlugin for Flash {
     fn load(&mut self, configuration: BTreeMap<String, String>) {
         self.apply_config(&configuration);
+        self.own_plugin_id = Some(get_plugin_ids().plugin_id);
+        let Some(request) = launch_request(&configuration) else {
+            close_self();
+            return;
+        };
+        self.pending_open = Some(request);
         subscribe(&[
             EventType::PermissionRequestResult,
             EventType::PaneUpdate,
-            EventType::TabUpdate,
             EventType::Visible,
             EventType::Key,
             EventType::Timer,
         ]);
+        // A keybind-launched pane needs focus to receive first-use permission approval.
+        if self.pending_open.is_some() {
+            show_self(true);
+        }
         request_permission(&[
             PermissionType::ReadApplicationState,
             PermissionType::ChangeApplicationState,
@@ -65,80 +78,45 @@ impl ZellijPlugin for Flash {
             Event::PermissionRequestResult(status) => {
                 self.permission = Some(status);
                 if status == PermissionStatus::Granted {
-                    if let Some(start_search) = self.pending_open.take() {
-                        return self.open(start_search);
+                    if let Some(request) = self.pending_open.take() {
+                        return self.open(request);
                     }
-                    // Stay hidden if reloaded in the background via `start-or-reload-plugin`.
                     if self.view.is_none() && self.error.is_none() {
-                        hide_self();
+                        self.close();
                     }
                 } else {
                     self.pending_open = None;
+                    self.error = Some("Flash plugin permissions were denied.".to_owned());
+                    self.focus_self_on_active_tab();
+                    return true;
                 }
-                false
-            }
-            Event::TabUpdate(tabs) => {
-                self.active_tab = tabs.iter().find(|tab| tab.active).map(|tab| tab.position);
                 false
             }
             Event::Visible(visible) => {
                 if visible {
-                    if self.permission == Some(PermissionStatus::Granted)
-                        && self.view.is_none()
+                    if self.view.is_none()
                         && self.error.is_none()
+                        && !(self.pending_open.is_some() && self.permission.is_none())
                     {
-                        hide_self();
+                        self.close();
                     } else {
                         self.seen_visible = true;
                     }
-                } else if self.seen_visible {
+                } else if self.seen_visible
+                    && !(self.pending_open.is_some() && self.permission.is_none())
+                {
                     self.close();
                 }
                 false
             }
             Event::PaneUpdate(manifest) => {
-                for (&tab_position, panes) in &manifest.panes {
-                    if let Some(focused) = panes
-                        .iter()
-                        .find(|pane| !pane.is_plugin && pane.is_focused && !pane.is_suppressed)
-                    {
-                        self.last_focused_terminal.insert(tab_position, focused.id);
-                    }
-                    let on_active_tab = self.active_tab.is_none_or(|tab| tab == tab_position);
-                    if self.needs_geometry && on_active_tab {
-                        if let Some(own_id) = self.own_plugin_id {
-                            if panes.iter().any(|pane| {
-                                pane.is_plugin && pane.id == own_id && !pane.is_suppressed
-                            }) {
-                                self.needs_geometry = false;
-                                self.apply_overlay_geometry();
-                            }
-                        }
-                    }
-                }
+                self.sync_overlay_geometry(&manifest);
                 self.pane_manifest = Some(manifest);
                 false
             }
             Event::Timer(elapsed) => self.handle_timer(elapsed),
             Event::Key(key) => self.handle_key(key),
             _ => false,
-        }
-    }
-
-    fn pipe(&mut self, message: PipeMessage) -> bool {
-        let Some(start_search) = parse_message(&message) else {
-            return false;
-        };
-        match self.permission {
-            Some(PermissionStatus::Granted) => self.open(start_search),
-            Some(PermissionStatus::Denied) => {
-                self.error = Some("Flash plugin permissions were denied.".to_owned());
-                true
-            }
-            None => {
-                self.pending_open = Some(start_search);
-                false
-            }
         }
     }
 
@@ -181,38 +159,33 @@ impl Flash {
         }
     }
 
-    fn open(&mut self, start_search: bool) -> bool {
+    fn open(&mut self, request: OpenRequest) -> bool {
         self.reset_session_state();
-        self.needs_geometry = true;
         self.own_plugin_id = Some(get_plugin_ids().plugin_id);
 
-        let Some(source) = self.resolve_source_pane() else {
-            self.overlay_coords = fullscreen_borderless_coords();
-            self.apply_overlay_geometry();
-            self.error = Some("No terminal pane found to capture.".to_owned());
-            return true;
-        };
-
-        self.overlay_coords = self
-            .resolve_source_pane_info(source)
-            .and_then(|pane| pane_overlay_coords(&pane))
-            .or_else(fullscreen_borderless_coords);
-        self.apply_overlay_geometry();
+        let source = request.source_pane;
+        if get_pane_info(PaneId::Terminal(source)).is_none() {
+            self.close();
+            return false;
+        }
 
         // Phase 1: grab viewport-only scrollback synchronously for instant first paint.
         match get_pane_scrollback(PaneId::Terminal(source), false) {
             Ok(contents) => {
                 self.source_pane = Some(source);
                 self.view = Some(
-                    View::new(contents, start_search)
+                    View::new(contents, request.start_search)
                         .with_smooth_scroll(self.scroll_duration_secs()),
                 );
                 self.pending_lazy_load = true;
                 set_timeout(LAZY_LOAD_DELAY_SECS);
+                self.focus_self_on_active_tab();
                 true
             }
             Err(err) => {
                 self.error = Some(format!("Failed to read pane viewport: {err}"));
+                self.apply_overlay_geometry(fullscreen_borderless_coords());
+                self.focus_self_on_active_tab();
                 true
             }
         }
@@ -360,43 +333,54 @@ impl Flash {
         self.source_pane = None;
         self.overlay_coords = None;
         self.full_loaded = false;
-        self.needs_geometry = false;
         self.seen_visible = false;
     }
 
     fn close(&mut self) {
         self.reset_session_state();
-        hide_self();
+        close_self();
     }
 
-    fn apply_overlay_geometry(&self) {
-        let plugin_id = self
-            .own_plugin_id
-            .unwrap_or_else(|| get_plugin_ids().plugin_id);
-        let coords = self
-            .overlay_coords
-            .clone()
-            .or_else(fullscreen_borderless_coords);
-        if let Some(coords) = coords {
+    fn apply_overlay_geometry(&mut self, coords: Option<FloatingPaneCoordinates>) {
+        if let (Some(plugin_id), Some(coords)) = (self.own_plugin_id, coords) {
+            self.overlay_coords = Some(coords.clone());
             set_pane_borderless(PaneId::Plugin(plugin_id), true);
             change_floating_panes_coordinates(vec![(PaneId::Plugin(plugin_id), coords)]);
         }
     }
 
-    fn resolve_source_pane(&self) -> Option<u32> {
-        if let Ok((_, PaneId::Terminal(id))) = get_focused_pane_info() {
-            return Some(id);
+    fn focus_self_on_active_tab(&self) {
+        let Some(plugin_id) = self.own_plugin_id else {
+            return;
+        };
+        let Some(plugin_tab) = self
+            .pane_manifest
+            .as_ref()
+            .and_then(|manifest| plugin_tab_in_manifest(manifest, plugin_id))
+        else {
+            return;
+        };
+        if matches!(get_focused_pane_info(), Ok((active_tab, _)) if active_tab == plugin_tab) {
+            show_self(true);
         }
-        let manifest = self.pane_manifest.as_ref()?;
-        pick_source_pane(manifest, &self.last_focused_terminal, self.active_tab)
     }
 
-    fn resolve_source_pane_info(&self, source: u32) -> Option<PaneInfo> {
-        if let Some(info) = get_pane_info(PaneId::Terminal(source)) {
-            return Some(info);
+    fn sync_overlay_geometry(&mut self, manifest: &PaneManifest) {
+        if self.view.is_none() {
+            return;
         }
-        let manifest = self.pane_manifest.as_ref()?;
-        find_pane_in_manifest(manifest, source, self.active_tab).cloned()
+        let Some(plugin_id) = self.own_plugin_id else {
+            return;
+        };
+        match source_geometry(manifest, plugin_id, self.source_pane) {
+            SourceGeometry::Wait => {}
+            SourceGeometry::Unavailable => self.close(),
+            SourceGeometry::Match(coords) => {
+                if self.overlay_coords.as_ref() != Some(&coords) {
+                    self.apply_overlay_geometry(Some(coords));
+                }
+            }
+        }
     }
 }
 
@@ -411,102 +395,55 @@ fn fullscreen_borderless_coords() -> Option<FloatingPaneCoordinates> {
     )
 }
 
-/// Exact borderless floating coordinates matching `pane`'s content rectangle.
-fn pane_overlay_coords(pane: &PaneInfo) -> Option<FloatingPaneCoordinates> {
-    let use_content = pane.pane_content_columns > 0 && pane.pane_content_rows > 0;
-    let (x, y, width, height) = if use_content {
-        (
-            pane.pane_content_x,
-            pane.pane_content_y,
-            pane.pane_content_columns,
-            pane.pane_content_rows,
-        )
-    } else {
-        (pane.pane_x, pane.pane_y, pane.pane_columns, pane.pane_rows)
-    };
-    if width == 0 || height == 0 {
-        return None;
-    }
-    FloatingPaneCoordinates::new(
-        Some(x.to_string()),
-        Some(y.to_string()),
-        Some(width.to_string()),
-        Some(height.to_string()),
-        None,
-        Some(true),
-    )
+enum SourceGeometry {
+    Wait,
+    Unavailable,
+    Match(FloatingPaneCoordinates),
 }
 
-fn find_pane_in_manifest(
-    manifest: &PaneManifest,
-    source: u32,
-    active_tab: Option<usize>,
-) -> Option<&PaneInfo> {
-    if let Some(tab_panes) = active_tab.and_then(|tab| manifest.panes.get(&tab)) {
-        if let Some(pane) = tab_panes
+fn plugin_tab_in_manifest(manifest: &PaneManifest, plugin_id: u32) -> Option<usize> {
+    manifest.panes.iter().find_map(|(&tab, panes)| {
+        panes
             .iter()
-            .find(|pane| !pane.is_plugin && pane.id == source)
-        {
-            return Some(pane);
-        }
-    }
-    manifest
-        .panes
-        .values()
-        .flatten()
-        .find(|pane| !pane.is_plugin && pane.id == source)
+            .any(|pane| pane.is_plugin && pane.id == plugin_id)
+            .then_some(tab)
+    })
 }
 
-fn parse_message(message: &PipeMessage) -> Option<bool> {
-    if message.name != "flash" {
-        return None;
-    }
-    match message.payload.as_deref() {
-        Some("browse") => Some(false),
-        Some("search") => Some(true),
-        _ => None,
-    }
-}
-
-/// Picks the terminal pane to capture when the plugin pane is already focused.
-fn pick_source_pane(
+fn source_geometry(
     manifest: &PaneManifest,
-    last_focused: &HashMap<usize, u32>,
-    active_tab: Option<usize>,
-) -> Option<u32> {
-    let hint = active_tab.and_then(|tab| last_focused.get(&tab).copied());
-    let panes: Vec<&PaneInfo> = match active_tab.and_then(|tab| manifest.panes.get(&tab)) {
-        Some(tab_panes) => tab_panes.iter().collect(),
-        None => manifest.panes.values().flatten().collect(),
+    plugin_id: u32,
+    source_id: Option<u32>,
+) -> SourceGeometry {
+    let Some(plugin_tab) = plugin_tab_in_manifest(manifest, plugin_id) else {
+        return SourceGeometry::Wait;
     };
-
-    let mut focused = None;
-    let mut hint_alive = false;
-    let mut first_tiled = None;
-    let mut first_any = None;
-
-    for pane in panes {
-        if pane.is_plugin {
-            continue;
-        }
-        if pane.is_focused && !pane.is_suppressed {
-            focused = Some(pane.id);
-        }
-        if Some(pane.id) == hint && !pane.is_suppressed {
-            hint_alive = true;
-        }
-        if first_tiled.is_none() && !pane.is_floating && !pane.is_suppressed {
-            first_tiled = Some(pane.id);
-        }
-        if first_any.is_none() && !pane.is_suppressed {
-            first_any = Some(pane.id);
-        }
+    let Some(source_id) = source_id else {
+        return SourceGeometry::Unavailable;
+    };
+    let Some(source) = manifest.panes[&plugin_tab]
+        .iter()
+        .find(|pane| !pane.is_plugin && pane.id == source_id)
+    else {
+        return SourceGeometry::Unavailable;
+    };
+    match pane_overlay_coords(source) {
+        Some(coords) => SourceGeometry::Match(coords),
+        None => SourceGeometry::Wait,
     }
+}
 
-    focused
-        .or(if hint_alive { hint } else { None })
-        .or(first_tiled)
-        .or(first_any)
+fn launch_request(configuration: &BTreeMap<String, String>) -> Option<OpenRequest> {
+    let source_pane = configuration.get("source_pane")?.parse().ok()?;
+    let start_search = match configuration.get("mode")?.as_str() {
+        "browse" => false,
+        "search" => true,
+        _ => return None,
+    };
+    Some(OpenRequest {
+        start_search,
+        source_pane,
+    })
 }
 
 fn render_error(message: &str, rows: usize, cols: usize) -> String {
@@ -549,16 +486,6 @@ fn render_error(message: &str, rows: usize, cols: usize) -> String {
 mod tests {
     use super::*;
 
-    fn message(name: &str, payload: Option<&str>) -> PipeMessage {
-        PipeMessage::new(
-            PipeSource::Keybind,
-            name,
-            &payload.map(str::to_owned),
-            &None,
-            true,
-        )
-    }
-
     fn pane(id: u32, is_plugin: bool, is_focused: bool, is_floating: bool) -> PaneInfo {
         PaneInfo {
             id,
@@ -570,35 +497,78 @@ mod tests {
     }
 
     #[test]
-    fn parses_flash_pipe_messages() {
-        assert_eq!(
-            parse_message(&message("flash", Some("browse"))),
-            Some(false)
-        );
-        assert_eq!(parse_message(&message("flash", Some("search"))), Some(true));
-        assert_eq!(parse_message(&message("flash", Some("other"))), None);
-        assert_eq!(parse_message(&message("flash", None)), None);
-        assert_eq!(parse_message(&message("pane_keys", Some("search"))), None);
+    fn parses_launch_configuration() {
+        let config = |mode: &str| {
+            BTreeMap::from([
+                ("source_pane".to_owned(), "7".to_owned()),
+                ("mode".to_owned(), mode.to_owned()),
+            ])
+        };
+        let browse = launch_request(&config("browse")).unwrap();
+        assert!(!browse.start_search);
+        assert_eq!(browse.source_pane, 7);
+        assert!(launch_request(&config("search")).unwrap().start_search);
+        assert!(launch_request(&BTreeMap::new()).is_none());
+        assert!(launch_request(&config("unknown")).is_none());
+
+        let invalid_source = BTreeMap::from([
+            ("source_pane".to_owned(), "pane_7".to_owned()),
+            ("mode".to_owned(), "browse".to_owned()),
+        ]);
+        assert!(launch_request(&invalid_source).is_none());
+
+        let missing_mode = BTreeMap::from([("source_pane".to_owned(), "7".to_owned())]);
+        assert!(launch_request(&missing_mode).is_none());
     }
 
     #[test]
-    fn picks_focused_then_hint_then_tiled_terminal_pane() {
+    fn follows_source_content_geometry_and_rejects_cross_tab_sources() {
         let mut manifest = PaneManifest::default();
         manifest.panes.insert(
             0,
             vec![
                 pane(1, true, true, true),
-                pane(2, false, false, false),
-                pane(3, false, false, false),
+                PaneInfo {
+                    pane_content_x: 3,
+                    pane_content_y: 1,
+                    pane_content_columns: 97,
+                    pane_content_rows: 24,
+                    ..pane(2, false, false, false)
+                },
             ],
         );
-        let mut hints = HashMap::new();
-        assert_eq!(pick_source_pane(&manifest, &hints, Some(0)), Some(2));
-        hints.insert(0, 3);
-        assert_eq!(pick_source_pane(&manifest, &hints, Some(0)), Some(3));
+        let expected = pane_overlay_coords(&manifest.panes[&0][1]).unwrap();
+        assert!(matches!(
+            source_geometry(&manifest, 1, Some(2)),
+            SourceGeometry::Match(coords) if coords == expected
+        ));
 
-        manifest.panes.get_mut(&0).unwrap()[1].is_focused = true;
-        assert_eq!(pick_source_pane(&manifest, &hints, Some(0)), Some(2));
+        manifest.panes.get_mut(&0).unwrap().pop();
+        manifest.panes.insert(1, vec![pane(2, false, false, false)]);
+        assert!(matches!(
+            source_geometry(&manifest, 1, Some(2)),
+            SourceGeometry::Unavailable
+        ));
+    }
+
+    #[test]
+    fn geometry_waits_for_plugin_pane_and_never_falls_back_to_another_source() {
+        let mut manifest = PaneManifest::default();
+        manifest.panes.insert(0, vec![pane(2, false, false, false)]);
+        assert!(matches!(
+            source_geometry(&manifest, 1, Some(2)),
+            SourceGeometry::Wait
+        ));
+
+        manifest
+            .panes
+            .get_mut(&0)
+            .unwrap()
+            .push(pane(1, true, true, true));
+        assert!(matches!(
+            source_geometry(&manifest, 1, Some(99)),
+            SourceGeometry::Unavailable
+        ));
     }
 
     #[test]
