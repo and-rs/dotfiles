@@ -41,31 +41,6 @@ def close_other_panes [] {
   }
 }
 
-def open_scrollback [editor: string] {
-  let pane = $env.ZELLIJ_PANE_ID?
-  if $pane == null { return }
-  let profile = if $editor == "vim" { [] } else { ["--cmd" "let g:zellij_scrollback=1"] }
-
-  let viewport = (zellij action dump-screen --pane-id $pane)
-  let scrollback = (zellij action dump-screen --pane-id $pane --full)
-  # Zellij appends the current viewport to the scrollback dump.
-  if $scrollback != $viewport and not ($scrollback | str ends-with $"\n($viewport)") {
-    error make {msg: "The Zellij viewport changed while capturing scrollback."}
-  }
-  let line = (($scrollback | split row "\n" | length) - ($viewport | split row "\n" | length) + 1)
-  let file = (mktemp -t zellij_scrollback.XXXXXXXX)
-  $scrollback | save --raw --force $file
-  let result = (
-    zellij action new-pane --in-place --pane-id $pane --close-on-exit --block-until-exit
-      -- $editor -n --cmd "set nomodeline" ...$profile $"+($line)" -c "normal! zt" $file
-    | complete
-  )
-  rm --force $file
-  if $result.exit_code != 0 {
-    error make {msg: ($result.stderr | str trim)}
-  }
-}
-
 def new_tab [clone: bool] {
   let tab_id = (zellij action current-tab-info --json | from json | get tab_id)
   let source = (

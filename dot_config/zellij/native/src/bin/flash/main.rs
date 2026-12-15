@@ -36,6 +36,7 @@ struct Flash {
     source: Option<SourcePane>,
     full_loaded: bool,
     seen_visible: bool,
+    seen_focused: bool,
     pending_lazy_load: bool,
     /// Short timers (lazy-load or scroll ticks) orphaned by eager scrollback loads or session resets.
     stale_short_timers: usize,
@@ -312,6 +313,7 @@ impl Flash {
         self.source = None;
         self.full_loaded = false;
         self.seen_visible = false;
+        self.seen_focused = false;
     }
 
     fn close(&mut self) {
@@ -319,12 +321,40 @@ impl Flash {
         close_self();
     }
 
+    fn track_focus(&mut self, focused: Option<bool>) -> bool {
+        match focused {
+            Some(true) => {
+                self.seen_focused = true;
+                false
+            }
+            Some(false) => self.seen_focused && self.permission.is_some(),
+            None => false,
+        }
+    }
+
     fn sync_overlay_geometry(&mut self, manifest: &PaneManifest) {
-        let Some(source) = &mut self.source else {
+        let Some(tab_id) = self.source.as_ref().map(|source| source.tab_id) else {
             return;
         };
-        let Some(tab) = get_tab_info(source.tab_id) else {
+        let Some(tab) = get_tab_info(tab_id) else {
             self.close();
+            return;
+        };
+        let own_id = get_plugin_ids().plugin_id;
+        let own_focused = manifest
+            .panes
+            .get(&tab.position)
+            .and_then(|panes| {
+                panes
+                    .iter()
+                    .find(|pane| pane.is_plugin && pane.id == own_id)
+            })
+            .map(|pane| pane.is_focused);
+        if self.track_focus(own_focused) {
+            self.close();
+            return;
+        }
+        let Some(source) = &mut self.source else {
             return;
         };
         let Some(pane) = source.in_tab(manifest, tab.position) else {
@@ -334,12 +364,12 @@ impl Flash {
         let Some(bounds) = PaneBounds::from_pane(pane) else {
             return;
         };
-        if (bounds.x, bounds.y) != (source.bounds.x, source.bounds.y) {
-            // Stock Zellij can resize a popup, but cannot move its anchor.
-            self.close();
-        } else if bounds != source.bounds {
+        if bounds != source.bounds {
             source.bounds = bounds;
-            set_popup_size(bounds.width, bounds.height);
+            change_floating_panes_coordinates(vec![(
+                PaneId::Plugin(own_id),
+                bounds.floating_coordinates(),
+            )]);
         }
     }
 }
@@ -492,5 +522,21 @@ mod tests {
             "false".to_owned(),
         )]));
         assert_eq!(flash.scroll_duration_secs(), 0.0);
+    }
+
+    #[test]
+    fn focus_loss_closes_only_after_initial_focus_and_permissions() {
+        let mut flash = Flash::default();
+        assert!(!flash.track_focus(Some(false)));
+        assert!(!flash.track_focus(Some(true)));
+        assert!(flash.seen_focused);
+
+        // Do not close before the permission result arrives.
+        assert!(!flash.track_focus(Some(false)));
+
+        flash.permission = Some(PermissionStatus::Granted);
+        assert!(!flash.track_focus(None));
+        assert!(!flash.track_focus(Some(true)));
+        assert!(flash.track_focus(Some(false)));
     }
 }

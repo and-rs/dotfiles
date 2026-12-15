@@ -4,6 +4,7 @@
 - [ ] session picker lists panes, not scoped to tabs
 - [ ] session picker should try to place the cursor in the current session (likely up to fzf capability)
 - [ ] zellij popups are rather ugly and closing tabs takes enter and confirmation, not y
+  - think about replacement for confirmation popups. and if they can be scoped to the bar
 - [ ] zellij flash yanking is now not working
 - [ ] zellij flash doesn't take into account wrapped lines properly
 - [ ] zellij respawn doesn't seem intentional and is hard to predict/control
@@ -21,3 +22,5 @@
 # Rofi TODO
 
 - [ ] Investigate and fix logout not working from the Rofi menu.
+- [ ] finalize recording setup and clean up. using polkit did work for selection.
+- [ ] fix the workspace indicator in the "Desktop" menu to update dynamically.

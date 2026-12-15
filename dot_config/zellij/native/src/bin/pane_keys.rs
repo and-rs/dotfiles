@@ -138,13 +138,8 @@ impl PaneKeys {
             KeyAction::Flash(start_search) => self.launch_flash(start_search),
             KeyAction::ClosePane => self.request_close_pane(),
             KeyAction::ToggleFullscreen => {
-                if let Ok((tab_position, _)) = get_focused_pane_info() {
-                    if self
-                        .panes
-                        .panes
-                        .get(&tab_position)
-                        .is_some_and(|panes| panes.len() > 1)
-                    {
+                if let Ok((tab_id, _)) = get_focused_pane_info() {
+                    if get_tab_info(tab_id).is_some_and(|tab| can_toggle_fullscreen(&tab)) {
                         run_action(Action::ToggleFocusFullscreen, BTreeMap::new());
                     }
                 }
@@ -261,16 +256,11 @@ impl PaneKeys {
             return;
         };
 
-        let caller = get_pane_info(PaneId::Plugin(get_plugin_ids().plugin_id)).unwrap_or_default();
-        let (row, column) = bounds.popup_offset(&caller);
-        open_plugin_popup_with_options(
-            flash_url,
+        open_plugin_pane_floating(
+            &flash_url,
             BTreeMap::from([(FLASH_LAUNCH.to_owned(), snapshot)]),
-            row,
-            column,
-            bounds.width,
-            bounds.height,
-            PopupOptions::default().outside_click(OutsideClick::Close),
+            Some(bounds.floating_coordinates()),
+            BTreeMap::new(),
         );
     }
 
@@ -410,7 +400,7 @@ enum PaneAction {
 
 impl PaneAction {
     fn apply(self, direction: Direction) {
-        let Ok((_, pane)) = get_focused_pane_info() else {
+        let Ok((tab_id, pane)) = get_focused_pane_info() else {
             return;
         };
 
@@ -421,8 +411,9 @@ impl PaneAction {
                 .is_some_and(|command| is_editor(&command)),
             PaneId::Plugin(_) => false,
         };
+        let zoomed = get_tab_info(tab_id).is_some_and(|tab| tab.is_fullscreen_active);
 
-        match self.route(pane, in_editor) {
+        match self.route(pane, in_editor, zoomed) {
             PaneActionRoute::Editor => write_to_pane_id(self.editor_bytes(direction), pane),
             PaneActionRoute::Focus => move_focus(direction),
             PaneActionRoute::Resize => {
@@ -432,9 +423,12 @@ impl PaneAction {
         }
     }
 
-    fn route(self, pane: PaneId, in_editor: bool) -> PaneActionRoute {
+    fn route(self, pane: PaneId, in_editor: bool, zoomed: bool) -> PaneActionRoute {
         if in_editor && matches!(pane, PaneId::Terminal(_)) {
             return PaneActionRoute::Editor;
+        }
+        if zoomed {
+            return PaneActionRoute::NoOp;
         }
         match (self, pane) {
             (Self::Focus, _) => PaneActionRoute::Focus,
@@ -463,6 +457,12 @@ enum PaneActionRoute {
     Focus,
     Resize,
     NoOp,
+}
+
+fn can_toggle_fullscreen(tab: &TabInfo) -> bool {
+    tab.is_fullscreen_active
+        || tab.are_floating_panes_visible
+        || tab.selectable_tiled_panes_count > 1
 }
 
 fn confirmed_close_target(
@@ -577,7 +577,7 @@ fn suppressed_flash_ids<'a>(
     })
 }
 
-/// Unique plugin pane IDs for local `file:` layout plugins (such as `bar.wasm` in every tab),
+/// Unique plugin pane IDs for local `file:` layout plugins in tabs,
 /// excluding `pane_keys` itself and ephemeral `flash.wasm` panes.
 fn reloadable_layout_plugin_ids(manifest: &PaneManifest, own_id: u32) -> Vec<u32> {
     manifest
@@ -683,21 +683,63 @@ mod tests {
     #[test]
     fn focus_from_plugin_panes_uses_zellij_while_resize_stays_terminal_only() {
         assert_eq!(
-            PaneAction::Focus.route(PaneId::Plugin(33), false),
+            PaneAction::Focus.route(PaneId::Plugin(33), false, false),
             PaneActionRoute::Focus
         );
         assert_eq!(
-            PaneAction::Resize.route(PaneId::Plugin(33), false),
+            PaneAction::Resize.route(PaneId::Plugin(33), false, false),
             PaneActionRoute::NoOp
         );
         assert_eq!(
-            PaneAction::Focus.route(PaneId::Terminal(7), true),
+            PaneAction::Focus.route(PaneId::Terminal(7), true, false),
             PaneActionRoute::Editor
         );
         assert_eq!(
-            PaneAction::Resize.route(PaneId::Terminal(7), false),
+            PaneAction::Resize.route(PaneId::Terminal(7), false, false),
             PaneActionRoute::Resize
         );
+        assert_eq!(
+            PaneAction::Focus.route(PaneId::Terminal(7), false, true),
+            PaneActionRoute::NoOp
+        );
+        assert_eq!(
+            PaneAction::Focus.route(PaneId::Plugin(33), false, true),
+            PaneActionRoute::NoOp
+        );
+        assert_eq!(
+            PaneAction::Resize.route(PaneId::Terminal(7), false, true),
+            PaneActionRoute::NoOp
+        );
+        assert_eq!(
+            PaneAction::Focus.route(PaneId::Terminal(7), true, true),
+            PaneActionRoute::Editor
+        );
+        assert_eq!(
+            PaneAction::Resize.route(PaneId::Terminal(7), true, true),
+            PaneActionRoute::Editor
+        );
+    }
+
+    #[test]
+    fn fullscreen_toggle_uses_tab_state_instead_of_raw_pane_count() {
+        assert!(!can_toggle_fullscreen(&TabInfo {
+            selectable_tiled_panes_count: 1,
+            ..Default::default()
+        }));
+        assert!(can_toggle_fullscreen(&TabInfo {
+            selectable_tiled_panes_count: 2,
+            ..Default::default()
+        }));
+        assert!(can_toggle_fullscreen(&TabInfo {
+            selectable_tiled_panes_count: 1,
+            is_fullscreen_active: true,
+            ..Default::default()
+        }));
+        assert!(can_toggle_fullscreen(&TabInfo {
+            selectable_tiled_panes_count: 1,
+            are_floating_panes_visible: true,
+            ..Default::default()
+        }));
     }
 
     #[test]
@@ -989,13 +1031,14 @@ mod tests {
                 },
                 plugin_pane(2, Some("file:/cfg/pane_keys.wasm")),
                 plugin_pane(3, Some("file:/cfg/flash.wasm")),
-                plugin_pane(4, Some("file:/cfg/bar.wasm")),
+                plugin_pane(4, Some("file:/cfg/layout_plugin.wasm")),
                 plugin_pane(5, Some("zellij:status-bar")),
             ],
         );
-        manifest
-            .panes
-            .insert(1, vec![plugin_pane(7, Some("file:/cfg/bar.wasm"))]);
+        manifest.panes.insert(
+            1,
+            vec![plugin_pane(7, Some("file:/cfg/layout_plugin.wasm"))],
+        );
         assert_eq!(reloadable_layout_plugin_ids(&manifest, 2), vec![4, 7]);
     }
 

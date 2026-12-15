@@ -35,7 +35,7 @@ const MATCH: u8 = 1 << 1;
 const TARGET: u8 = 1 << 2;
 const CURSOR: u8 = 1 << 3;
 
-// Theme ANSI HUD and label styles (matches bar.rs / dot_tmux.conf 16-color palette).
+// Theme ANSI HUD and label styles (16-color palette).
 const STYLE_LABEL_PRIMARY: &str = "\x1b[0;1;30;45m"; // bold black on magenta
 const STYLE_LABEL_SECONDARY: &str = "\x1b[0;1;30;43m"; // bold black on yellow
 const STYLE_HUD_INFO: &str = "\x1b[0;30;44m"; // black on blue (tmux mode-style)

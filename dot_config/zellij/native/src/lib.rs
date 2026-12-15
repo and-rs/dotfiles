@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use zellij_tile::prelude::{PaneContents, PaneInfo};
+use zellij_tile::prelude::{FloatingPaneCoordinates, PaneContents, PaneInfo};
 
 pub const FLASH_LAUNCH: &str = "flash_launch";
 
@@ -40,12 +40,15 @@ impl PaneBounds {
         (bounds.width > 0 && bounds.height > 0).then_some(bounds)
     }
 
-    /// Zellij adds the caller's content origin, then narrows to i32 rows and u16 columns.
-    /// Encode negative offsets in those widths so panes above or left of the caller still align.
-    pub fn popup_offset(self, caller: &PaneInfo) -> (usize, usize) {
-        let row = (self.y as u32).wrapping_sub(caller.pane_content_y as u32);
-        let column = (self.x as u16).wrapping_sub(caller.pane_content_x as u16);
-        (row as usize, column as usize)
+    pub fn floating_coordinates(self) -> FloatingPaneCoordinates {
+        FloatingPaneCoordinates {
+            borderless: Some(true),
+            ..FloatingPaneCoordinates::default()
+                .with_x_fixed(self.x)
+                .with_y_fixed(self.y)
+                .with_width_fixed(self.width)
+                .with_height_fixed(self.height)
+        }
     }
 }
 
@@ -79,24 +82,25 @@ mod tests {
     }
 
     #[test]
-    fn popup_offsets_recover_screen_positions_on_either_side_of_the_caller() {
-        let caller = PaneInfo {
-            pane_content_x: 40,
-            pane_content_y: 9,
-            ..Default::default()
+    fn floating_coordinates_match_bounds_without_a_frame() {
+        let bounds = PaneBounds {
+            x: 12,
+            y: 3,
+            width: 80,
+            height: 24,
         };
-        for (x, y) in [(0, 0), (1, 2), (70, 18)] {
-            let bounds = PaneBounds {
-                x,
-                y,
-                width: 20,
-                height: 6,
-            };
-            let (row, column) = bounds.popup_offset(&caller);
-            assert_eq!(
-                ((row as u64 + 9) as i32, (column + 40) as u16),
-                (y as i32, x as u16)
-            );
-        }
+        let coords = bounds.floating_coordinates();
+        assert_eq!(coords.borderless, Some(true));
+        assert_eq!(
+            coords,
+            FloatingPaneCoordinates {
+                borderless: Some(true),
+                ..FloatingPaneCoordinates::default()
+                    .with_x_fixed(12)
+                    .with_y_fixed(3)
+                    .with_width_fixed(80)
+                    .with_height_fixed(24)
+            }
+        );
     }
 }

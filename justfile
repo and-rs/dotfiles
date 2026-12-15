@@ -1,10 +1,11 @@
 set shell := ["nu", "-c"]
 
-rofi_native := "dot_config/rofi/native"
 amane := "dot_config/amane"
+rofi_native := "dot_config/rofi/native"
+
+zellij_wasm := "wasm32-wasip1"
 zellij_native := "dot_config/zellij/native"
 zellij_plugins := "dot_config/zellij/plugins/bin"
-zellij_wasm := "wasm32-wasip1"
 
 default:
   just --list
@@ -25,6 +26,16 @@ rofi_check: rofi_build
 
 # Install editor tools for stable and Amane, plus Zellij's WebAssembly target.
 rust_setup:
+  let rustup_home = ($env.RUSTUP_HOME? | default ($env.HOME | path join ".rustup")); \
+  let toolchains = ($rustup_home | path join "toolchains"); \
+  if ($toolchains | path exists) { \
+    let marker = ("/nix/store/" | into binary); \
+    let amane_channel = (open {{amane}}/rust-toolchain.toml | get toolchain.channel); \
+    for channel in ["stable" $amane_channel] { \
+      let stale = (glob $"($toolchains)/($channel)-*/lib/rustlib/*/bin/gcc-ld/ld.lld" | any {|p| ((open --raw $p | into binary | bytes index-of $marker) >= 0) }); \
+      if $stale { rustup toolchain uninstall $channel } \
+    } \
+  }
   rustup toolchain install stable --no-update --no-self-update --profile minimal
   rustup component add --toolchain stable rust-analyzer rust-src rustfmt clippy
   rustup target add --toolchain stable {{zellij_wasm}}
@@ -32,13 +43,14 @@ rust_setup:
 
 zellij_build:
   let cargo_home = ($env.CARGO_HOME? | default ($env.HOME | path join ".cargo")); \
+  let sysroot = (rustc --print sysroot | str trim); \
   let repo = (pwd | path expand); \
-  let flags = $"--remap-path-prefix=($cargo_home)=/cargo --remap-path-prefix=($repo)=."; \
+  let flags = $"--remap-path-prefix=($cargo_home)=/cargo --remap-path-prefix=($sysroot)=/rustc --remap-path-prefix=($repo)=."; \
   with-env {RUSTFLAGS: $flags} { \
     cargo build --manifest-path {{zellij_native}}/Cargo.toml --locked --release --target {{zellij_wasm}} --target-dir {{zellij_native}}/target \
   }
   mkdir {{zellij_plugins}}
-  cp {{zellij_native}}/target/{{zellij_wasm}}/release/pane_keys.wasm {{zellij_native}}/target/{{zellij_wasm}}/release/bar.wasm {{zellij_native}}/target/{{zellij_wasm}}/release/flash.wasm {{zellij_plugins}}
+  cp {{zellij_native}}/target/{{zellij_wasm}}/release/pane_keys.wasm {{zellij_native}}/target/{{zellij_wasm}}/release/flash.wasm {{zellij_plugins}}
 
 zellij_check: zellij_build
   cargo fmt --manifest-path {{zellij_native}}/Cargo.toml --check
@@ -51,16 +63,13 @@ zellij_check: zellij_build
   } else { \
     error make {msg: "Install pkg-config, openssl, and curl (or nix-shell) to run Zellij Rust unit tests"} \
   }
-  for wasm in ["{{zellij_plugins}}/bar.wasm" "{{zellij_plugins}}/pane_keys.wasm" "{{zellij_plugins}}/flash.wasm"] { \
+  for wasm in ["{{zellij_plugins}}/pane_keys.wasm" "{{zellij_plugins}}/flash.wasm"] { \
     let leaks = (strings $wasm | rg "/Users/|/home/|/nix/store" | complete); \
     if $leaks.exit_code != 1 { error make {msg: $"Embedded host path check failed for ($wasm):\n($leaks.stdout)($leaks.stderr)"} } \
   }
   for os in [darwin linux] { \
     let data = {chezmoi: {os: $os}} | to json --raw; \
     open --raw dot_config/zellij/config.kdl.tmpl \
-      | chezmoi --source "{{ justfile_directory() }}" execute-template --override-data $data \
-      | ignore; \
-    open --raw dot_config/zellij/layouts/dotfiles.kdl.tmpl \
       | chezmoi --source "{{ justfile_directory() }}" execute-template --override-data $data \
       | ignore \
   }

@@ -2,7 +2,7 @@
 - Do not create additional README files unless the user explicitly asks for one.
 - `opencode-check` must pass before every commit that touches OpenCode; follow the configured Biome rules, do not weaken them to pass checks, and do not use ternaries.
 - The Rofi plugin binary (`dot_config/rofi/plugins/libtabmemory.so`) is committed. Rebuild and commit it alongside the C++ source changes that produce it.
-- The Zellij plugin binaries (`dot_config/zellij/plugins/bin/bar.wasm`, `dot_config/zellij/plugins/bin/pane_keys.wasm`, `dot_config/zellij/plugins/bin/flash.wasm`) are committed. Rebuild and verify them with `just zellij_check` alongside the Rust source changes that produce them.
+- The Zellij plugin binaries (`dot_config/zellij/plugins/bin/pane_keys.wasm`, `dot_config/zellij/plugins/bin/flash.wasm`) are committed. Rebuild and verify them with `just zellij_check` alongside the Rust source changes that produce them.
 - Keep native plugins free of embedded build-machine paths and RPATH/RUNPATH entries, prune unused linked dependencies, and verify rebuilt binaries and plugin loading; keep the Rofi plugin free of a `libstdc++` dependency.
 - Amane (`dot_config/amane/`) is the supported shell.
 - Never recommend forking dependencies. The ongoing maintenance cost outweighs the convenience; prefer existing APIs or changes accepted upstream.

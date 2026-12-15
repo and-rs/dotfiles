@@ -42,6 +42,13 @@ const quickfixArgsSchema = {
   additionalProperties: false,
 } as const;
 
+const quickfixLocationsSchema = {
+  ...quickfixArgsSchema,
+  properties: {
+    locations: { ...quickfixArgsSchema.properties.locations, minItems: 0 },
+  },
+} as const;
+
 interface QuickfixLocationInput {
   path: string;
   line: number;
@@ -142,16 +149,24 @@ function statePath(worktree: string): string {
   return path.join(stateHome, "opencode", "quickfix", `${key}.json`);
 }
 
+async function prepareLocations(
+  worktree: string,
+  directory: string,
+  locations: QuickfixLocationInput[],
+): Promise<QuickfixEntry[]> {
+  const entries: QuickfixEntry[] = [];
+  for (const location of locations) {
+    entries.push(await prepareLocation(worktree, directory, location));
+  }
+  return entries;
+}
+
 async function saveQuickfixState(
   directory: string,
   locations: QuickfixLocationInput[],
 ): Promise<void> {
   const worktree = await worktreePath(directory);
-  const entries: QuickfixEntry[] = [];
-  for (const location of locations) {
-    entries.push(await prepareLocation(worktree, directory, location));
-  }
-
+  const entries = await prepareLocations(worktree, directory, locations);
   const target = statePath(worktree);
   const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
 
@@ -193,6 +208,26 @@ export default Plugin.define({
           return {
             content: `Stored ${count} ${noun}. Open the model quickfix list with the tmux quickfix binding.`,
           };
+        },
+      });
+      editor.add({
+        name: "quickfix-locations",
+        description:
+          "Return validated source locations to the current editor request without saving a quickfix list. Pass an empty array when there are no matches.",
+        input: quickfixLocationsSchema,
+        async execute(input, context) {
+          const { locations } = input as QuickfixArgs;
+          const session = await ctx.session.get({
+            sessionID: context.sessionID,
+          });
+          const { directory } = session.location;
+          const worktree = await worktreePath(directory);
+          const entries = await prepareLocations(
+            worktree,
+            directory,
+            locations,
+          );
+          return { content: JSON.stringify({ entries }) };
         },
       });
     });
