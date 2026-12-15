@@ -10,4 +10,6 @@
 
 - For independent parallel work, use Worktrunk (`wt`) to manage Git worktrees at `~/Worktrees/<repo>/<branch>` (branch names sanitized by Worktrunk). Reuse existing worktrees; don't create duplicate clones or switch branches beneath another active session.
 
+- When coordinating with or retrieving results from other OpenCode sessions, load the `session_handoff` skill.
+
 - When the user says "point me to it" (or a close variant), call the `quickfix-model` tool with the relevant locations instead of listing them in chat.

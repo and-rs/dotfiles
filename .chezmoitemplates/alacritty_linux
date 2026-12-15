@@ -23,10 +23,10 @@ normal = { family = "Maple Mono"}
 #normal = { family = "Kode Mono"}
 #normal = { family = "Spline Sans Mono"}
 
-#normal = { family = "Rec Mono Linear" }
-#bold = { family = "Rec Mono Linear" }
-#italic = { family = "Rec Mono Casual" }
-#bold_italic = { family = "Rec Mono Casual" }
+normal = { family = "Rec Mono Linear" }
+bold = { family = "Rec Mono Linear" }
+italic = { family = "Rec Mono Casual" }
+bold_italic = { family = "Rec Mono Casual" }
 
 [window]
 title = "Terminalino"
