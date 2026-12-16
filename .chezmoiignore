@@ -7,6 +7,7 @@ README.md
 nufmt.nuon
 .gitignore
 justfile
+shell.nix
 .config/rofi/native
 .config/zellij/native
 .config/amane/target
