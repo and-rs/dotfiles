@@ -411,132 +411,17 @@ fn render_error(message: &str, rows: usize, cols: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "../../../tests/flash/source.rs"]
+mod source_tests;
 
-    #[test]
-    fn source_lookup_never_follows_the_terminal_to_another_tab() {
-        let source = SourcePane {
-            id: 7,
-            tab_id: 42,
-            bounds: PaneBounds {
-                x: 1,
-                y: 2,
-                width: 80,
-                height: 24,
-            },
-        };
-        let terminal = PaneInfo {
-            id: 7,
-            ..Default::default()
-        };
-        let plugin = PaneInfo {
-            id: 7,
-            is_plugin: true,
-            ..Default::default()
-        };
-        let mut manifest = PaneManifest::default();
-        manifest.panes.insert(0, vec![plugin, terminal.clone()]);
-        assert_eq!(source.in_tab(&manifest, 0), Some(&terminal));
+#[cfg(test)]
+#[path = "../../../tests/flash/timers.rs"]
+mod timers_tests;
 
-        manifest.panes.get_mut(&0).unwrap().pop();
-        manifest.panes.insert(1, vec![terminal]);
-        assert_eq!(source.in_tab(&manifest, 0), None);
-    }
+#[cfg(test)]
+#[path = "../../../tests/flash/config.rs"]
+mod config_tests;
 
-    #[test]
-    fn status_timer_ignores_stale_lazy_load_and_earlier_yank_timers() {
-        let mut flash = Flash {
-            full_loaded: true,
-            stale_short_timers: 1,
-            pending_status_timers: 2,
-            view: Some(View::new(
-                PaneContents {
-                    viewport: vec!["hello".to_owned()],
-                    ..Default::default()
-                },
-                false,
-            )),
-            ..Default::default()
-        };
-        let _ = flash
-            .view
-            .as_mut()
-            .unwrap()
-            .key(KeyWithModifier::new(BareKey::Char('y')));
-
-        // Orphaned 20ms lazy-load timer drains cleanly without touching `[yanked]`.
-        assert!(!flash.handle_timer(0.02));
-        assert_eq!(flash.stale_short_timers, 0);
-        assert_eq!(flash.pending_status_timers, 2);
-
-        // First of two 1s timers decrements without clearing yet.
-        assert!(!flash.handle_timer(1.0));
-        assert_eq!(flash.pending_status_timers, 1);
-
-        // Final 1s timer clears the status and requests redraw.
-        assert!(flash.handle_timer(1.0));
-        assert_eq!(flash.pending_status_timers, 0);
-    }
-
-    #[test]
-    fn delayed_scroll_timer_and_reset_do_not_wedge_scroll_state() {
-        // A scroll tick delayed past 0.5s still drains when no status timer is pending.
-        let mut flash = Flash {
-            full_loaded: true,
-            scroll_timer_in_flight: true,
-            view: Some(View::new(
-                PaneContents {
-                    viewport: vec!["hello".to_owned()],
-                    ..Default::default()
-                },
-                false,
-            )),
-            ..Default::default()
-        };
-        assert!(!flash.handle_timer(0.8));
-        assert!(!flash.scroll_timer_in_flight);
-
-        // Resetting a session while a scroll timer is in flight retires it into stale_short_timers.
-        flash.scroll_timer_in_flight = true;
-        flash.reset_session_state();
-        assert!(!flash.scroll_timer_in_flight);
-        assert_eq!(flash.stale_short_timers, 1);
-        assert!(!flash.handle_timer(0.016));
-        assert_eq!(flash.stale_short_timers, 0);
-    }
-
-    #[test]
-    fn smooth_scroll_config_mirrors_zellij_options() {
-        let mut flash = Flash::default();
-        assert!((flash.scroll_duration_secs() - 0.100).abs() < 1e-9);
-
-        flash.apply_config(&BTreeMap::from([(
-            "scroll_animation_duration".to_owned(),
-            "250".to_owned(),
-        )]));
-        assert!((flash.scroll_duration_secs() - 0.250).abs() < 1e-9);
-
-        flash.apply_config(&BTreeMap::from([(
-            "smooth_scrolling".to_owned(),
-            "false".to_owned(),
-        )]));
-        assert_eq!(flash.scroll_duration_secs(), 0.0);
-    }
-
-    #[test]
-    fn focus_loss_closes_only_after_initial_focus_and_permissions() {
-        let mut flash = Flash::default();
-        assert!(!flash.track_focus(Some(false)));
-        assert!(!flash.track_focus(Some(true)));
-        assert!(flash.seen_focused);
-
-        // Do not close before the permission result arrives.
-        assert!(!flash.track_focus(Some(false)));
-
-        flash.permission = Some(PermissionStatus::Granted);
-        assert!(!flash.track_focus(None));
-        assert!(!flash.track_focus(Some(true)));
-        assert!(flash.track_focus(Some(false)));
-    }
-}
+#[cfg(test)]
+#[path = "../../../tests/flash/focus.rs"]
+mod focus_tests;
