@@ -68,15 +68,21 @@ impl Motion {
             && let Some(anchor) = self.rows.iter().rposition(|(_, top)| *top <= self.position)
         {
             // If the visible row disappeared, use the next surviving neighbour.
-            delta = self.rows[anchor..]
+            let surviving = self.rows[anchor..]
                 .iter()
                 .chain(self.rows[..anchor].iter().rev())
                 .find_map(|(id, old)| {
                     rows.iter()
                         .find(|(next, _)| next == id)
                         .map(|(_, new)| new - old)
-                })
-                .unwrap_or_default();
+                });
+            if let Some(change) = surviving {
+                delta = change;
+            } else {
+                // When no old row survives, show the replacement from the top.
+                self.position = 0.0;
+                self.target = 0.0;
+            }
         }
         self.position = (self.position + delta).clamp(0.0, maximum);
         self.from = self.position;
@@ -247,6 +253,19 @@ mod tests {
         assert!(!motion.advance(now + design::DURATION / 2));
         motion.scroll_directly(-0.25, 500.0, now);
         assert_eq!(motion.position_at(now), design::STEP);
+    }
+
+    #[test]
+    fn replacing_every_row_resets_the_scroll_position() {
+        let now = Instant::now();
+        let mut motion = Motion::new("history", now);
+        motion.reanchor(&[(1, 0.0), (2, 100.0)], 100.0, now);
+        motion.scroll_directly(1.0, 100.0, now);
+        assert!(motion.position > 0.0);
+
+        motion.reanchor(&[(3, 0.0), (4, 100.0)], 100.0, now);
+        assert_eq!(motion.position, 0.0);
+        assert_eq!(motion.target, 0.0);
     }
 
     #[test]

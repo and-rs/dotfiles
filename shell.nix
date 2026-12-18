@@ -33,6 +33,9 @@ pkgs.mkShell {
     wayland
   ];
 
+  AMANE_MESA_ICDS = pkgs.lib.optionalString linux "${pkgs.mesa}/share/vulkan/icd.d";
+  AMANE_RUNTIME_LIBS = with pkgs; lib.optionalString linux (lib.makeLibraryPath [ wayland vulkan-loader ]);
+
   # Keep Cargo's native artifacts separate from ones linked with the system compiler.
   "CARGO_TARGET_${cargoTarget}_LINKER" = "${pkgs.stdenv.cc}/bin/cc";
   DOTFILES_RUST_SHELL = "1";

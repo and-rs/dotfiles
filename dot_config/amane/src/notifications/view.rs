@@ -8,8 +8,8 @@ use std::{
 
 use amane::{
     Button, Center, Column, End, Full, Horizontal, Image, Key, Keyboard, Layer, LayerWindow,
-    Margin, Monitor, Parent, Rectangle, Row, Service, Size, Start, TextInput, Vertical, Widget,
-    Zone, children,
+    Margin, Monitor, Parent, Rectangle, Row, Service, Size, Stack, Start, TextInput, Vertical,
+    Widget, Zone, children,
 };
 
 use super::{Entry, Notice, Notifications, Popup};
@@ -31,7 +31,7 @@ const REPLY_FIELD: &str = "notification_reply";
 thread_local! {
     static POPUP_REVEAL: RefCell<Reveals<(Popup, Entry)>> = RefCell::default();
     static SIDEBAR_REVEAL: RefCell<Reveals<Option<u32>>> = RefCell::default();
-    static HISTORY_REVEALS: RefCell<HashMap<String, HashMap<u32, Swap<bool>>>> = RefCell::default();
+    static HISTORY_REVEALS: RefCell<HashMap<String, HistoryReveals>> = RefCell::default();
 }
 
 pub fn bell(monitor: &str, theme: &Theme) -> Rectangle {
@@ -425,6 +425,12 @@ fn close_sidebar() {
 }
 
 #[derive(Default)]
+struct HistoryReveals {
+    page: Swap<bool>,
+    rows: HashMap<u32, Swap<bool>>,
+}
+
+#[derive(Default)]
 struct HistoryLayout {
     width: f32,
     font: String,
@@ -477,7 +483,7 @@ fn history_card(
 }
 
 fn history_geometry(
-    entries: &[&Entry],
+    entries: &[Entry],
     theme: &Theme,
     width: f32,
     reply_to: Option<u32>,
@@ -547,6 +553,62 @@ fn visible_rows(rows: &[(u32, f32)], offset: f32, viewport: f32) -> Range<usize>
     start..end
 }
 
+fn history_list(
+    output: &str,
+    theme: &Theme,
+    width: f32,
+    viewport: f32,
+    entries: &[Entry],
+    reply_to: Option<u32>,
+    duration: Duration,
+) -> Rectangle {
+    let row_frames: Vec<_> = HISTORY_REVEALS.with_borrow_mut(|histories| {
+        let rows = &mut histories.entry(output.into()).or_default().rows;
+        rows.retain(|id, _| entries.iter().any(|entry| entry.id == *id));
+        entries
+            .iter()
+            .map(|entry| {
+                rows.entry(entry.id)
+                    .or_default()
+                    .frame(entry.undo_until.is_some(), duration)
+            })
+            .collect()
+    });
+    let (total, rows) = history_geometry(entries, theme, width, reply_to);
+    anchored_scroll_area(
+        "notification_history",
+        output,
+        width,
+        viewport,
+        total,
+        rows.clone(),
+        |offset| {
+            let visible = visible_rows(&rows, offset, viewport);
+            let mut widgets: Vec<Box<dyn Widget>> = Vec::new();
+            if visible.start != 0 {
+                widgets.push(Box::new(
+                    Rectangle::new()
+                        .width(Parent)
+                        .height(rows[visible.start].1 - spacing::EXTRA_SMALL),
+                ));
+            }
+            for index in visible {
+                let entry = &entries[index];
+                widgets.push(row_frames[index].render(theme, |_| {
+                    Box::new(history_card(
+                        entry,
+                        theme,
+                        width,
+                        reply_to == Some(entry.id),
+                        true,
+                    ))
+                }));
+            }
+            Column::new(widgets).width(Parent).gap(spacing::EXTRA_SMALL)
+        },
+    )
+}
+
 pub fn sidebar_backdrop(monitor: &Monitor) -> LayerWindow {
     let visible = Notifications::read().monitor.as_deref() == Some(monitor.name.as_str());
     LayerWindow::new()
@@ -564,25 +626,20 @@ pub fn sidebar_backdrop(monitor: &Monitor) -> LayerWindow {
         )
 }
 
-fn sidebar_window(width: f32, height: f32) -> LayerWindow {
-    LayerWindow::new()
+pub fn sidebar(monitor: &Monitor) -> LayerWindow {
+    let width = panel_width(monitor);
+    let window = LayerWindow::new()
         .width(width)
-        .height(height)
-        .anchor_vertical(Vertical::Top)
+        .height(Full)
         .anchor_horizontal(Horizontal::Right)
         .margin(Margin {
-            top: layout::TOP as i32,
-            right: layout::EDGE as i32,
+            top: design::BAR_HEIGHT as i32,
             ..Margin::default()
         })
         .space(Zone::Ignore)
         .layer(Layer::Overlay)
         .keyboard(Keyboard::Exclusive)
-        .namespace("amane_notification_history")
-}
-
-pub fn sidebar(monitor: &Monitor) -> LayerWindow {
-    let width = panel_width(monitor);
+        .namespace("amane_notification_history");
     let theme = &ThemeState::read().theme;
     let (frame, entries, running) = {
         let state = Notifications::read();
@@ -591,15 +648,18 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
             reveal.frame(&monitor.name, replying, theme.transition_duration())
         }) else {
             HISTORY_REVEALS.with_borrow_mut(|histories| histories.remove(&monitor.name));
-            return sidebar_window(width, 0.0).visible(false);
+            return window.visible(false);
         };
-        (frame, state.entries.clone(), state.running)
+        let entries: Vec<_> = state
+            .entries
+            .iter()
+            .filter(|entry| !entry.notice.transient)
+            .cloned()
+            .collect();
+        (frame, entries, state.running)
     };
     let _input = frame.with_input();
-    let reply_to = frame.content;
     let inside = (width - padding::NORMAL * 2.0).max(0.0);
-    let budget =
-        (monitor.height as f32 - layout::TOP - layout::EDGE - padding::NORMAL * 2.0).max(0.0);
     let header = Column::new(children![
         Row::new(children![
             Rectangle::new()
@@ -630,26 +690,22 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
     ])
     .width(Parent)
     .gap(spacing::EXTRA_SMALL);
-    let available = (budget - height(&header) - spacing::SMALL).max(0.0);
-    let entries: Vec<_> = entries
-        .iter()
-        .filter(|entry| !entry.notice.transient)
-        .collect();
+    let viewport = (monitor.height as f32
+        - design::BAR_HEIGHT
+        - padding::NORMAL * 2.0
+        - height(&header)
+        - spacing::SMALL)
+        .max(0.0);
+    let empty = entries.is_empty();
     let duration = frame.child_duration(theme.transition_duration());
-    let cards: Vec<_> = HISTORY_REVEALS.with_borrow_mut(|histories| {
-        let cards = histories.entry(monitor.name.clone()).or_default();
-        cards.retain(|id, _| entries.iter().any(|entry| entry.id == *id));
-        entries
-            .iter()
-            .map(|entry| {
-                cards
-                    .entry(entry.id)
-                    .or_default()
-                    .frame(entry.undo_until.is_some(), duration)
-            })
-            .collect()
+    let page = HISTORY_REVEALS.with_borrow_mut(|histories| {
+        let history = histories.entry(monitor.name.clone()).or_default();
+        if empty {
+            history.rows.clear();
+        }
+        history.page.frame(empty, duration)
     });
-    let list = if entries.is_empty() {
+    let list = if empty {
         let message = if running {
             "All clear"
         } else {
@@ -658,72 +714,52 @@ pub fn sidebar(monitor: &Monitor) -> LayerWindow {
         let message = theme.text(message).color(theme.surface4);
         anchored_scroll_area(
             "notification_history",
-            monitor.name.clone(),
+            monitor.name.as_str(),
             inside,
-            available.min(height(&message)),
+            viewport,
             height(&message),
             Vec::new(),
             |_| message,
         )
     } else {
-        let (total, rows) = history_geometry(&entries, theme, inside, reply_to);
-        let viewport = available.min(total);
-        anchored_scroll_area(
-            "notification_history",
-            monitor.name.clone(),
+        history_list(
+            &monitor.name,
+            theme,
             inside,
             viewport,
-            total,
-            rows.clone(),
-            |offset| {
-                let visible = visible_rows(&rows, offset, viewport);
-                let mut widgets: Vec<Box<dyn Widget>> = Vec::new();
-                if visible.start != 0 {
-                    widgets.push(Box::new(
-                        Rectangle::new()
-                            .width(Parent)
-                            .height(rows[visible.start].1 - spacing::EXTRA_SMALL),
-                    ));
-                }
-                for index in visible {
-                    let entry = entries[index];
-                    widgets.push(cards[index].render(theme, |_| {
-                        Box::new(history_card(
-                            entry,
-                            theme,
-                            inside,
-                            reply_to == Some(entry.id),
-                            true,
-                        ))
-                    }));
-                }
-                Column::new(widgets).width(Parent).gap(spacing::EXTRA_SMALL)
-            },
+            &entries,
+            frame.content,
+            page.child_duration(duration),
         )
     };
-    let content = Column::new(children![header, list])
+    let content = Column::new(children![header, page.surface(theme, list)])
         .width(Parent)
         .gap(spacing::SMALL);
-    let panel_height = height(&content) + padding::NORMAL * 2.0;
+    let panel = Rectangle::new()
+        .width(Parent)
+        .height(Parent)
+        .child(Stack::new(children![
+            Rectangle::new()
+                .width(Parent)
+                .height(Parent)
+                .fill(theme.surface1)
+                .padding(padding::NORMAL)
+                .align_child(Start, Start)
+                .child(content),
+            Rectangle::new()
+                .width(design::BORDER_WIDTH)
+                .height(Parent)
+                .fill(theme.surface4)
+        ]));
     frame
-        .window(sidebar_window(width, panel_height))
+        .window(window)
         .on_key(|key| {
             if key == Key::Escape {
                 close_sidebar();
             }
         })
         .child(crate::components::button::track_hover(
-            frame.surface(
-                theme,
-                Rectangle::new()
-                    .width(Parent)
-                    .height(Parent)
-                    .fill(theme.surface1)
-                    .padding(padding::NORMAL)
-                    .radius(theme.radius.normal)
-                    .border(design::BORDER_WIDTH, theme.surface4)
-                    .child(content),
-            ),
+            frame.surface(theme, panel),
         ))
 }
 
@@ -844,7 +880,7 @@ mod tests {
 
         state.dismiss(id, now);
         let entry = state.entry(id).unwrap();
-        let (measured, _) = history_geometry(&[entry], &theme, width, None);
+        let (measured, _) = history_geometry(std::slice::from_ref(entry), &theme, width, None);
         assert_eq!(
             height(&history_card(entry, &theme, width, false, false)),
             measured
@@ -869,13 +905,15 @@ mod tests {
         notice.reply = Some("Reply…".into());
         let id = state.submit(0, notice, now);
         let entry = state.entry(id).unwrap();
-        let (open_height, _) = history_geometry(&[entry], &theme, 400.0, Some(id));
+        let (open_height, _) =
+            history_geometry(std::slice::from_ref(entry), &theme, 400.0, Some(id));
         let mut card = Swap::default();
         card.frame(false, duration);
 
         state.dismiss(id, now);
         let entry = state.entry(id).unwrap();
-        let (undo_height, anchors) = history_geometry(&[entry], &theme, 400.0, None);
+        let (undo_height, anchors) =
+            history_geometry(std::slice::from_ref(entry), &theme, 400.0, None);
         let undo = card
             .frame(entry.undo_until.is_some(), duration)
             .render(&theme, |_| {

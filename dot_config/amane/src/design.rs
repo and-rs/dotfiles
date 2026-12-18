@@ -110,7 +110,6 @@ pub mod notifications {
     pub const ACTION_PADDING: f32 = spacing::EXTRA_SMALL;
     pub const LINK_UNDERLINE: f32 = super::BORDER_WIDTH / 2.0;
     pub const EDGE: f32 = padding::NORMAL;
-    pub const TOP: f32 = super::BAR_HEIGHT + spacing::SMALL;
     pub const POPUP_TIMEOUT: Duration = Duration::from_secs(5);
     pub const UNDO: Duration = Duration::from_secs(4);
 }

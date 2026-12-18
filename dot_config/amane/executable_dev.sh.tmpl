@@ -22,9 +22,10 @@ if [[ -e /etc/NIXOS ]]; then
     fi
     run=(amane_dev_exec)
 else
-    # A Niri session started through nixGL passes its Nix drivers to child processes.
-    run=(env -u LD_LIBRARY_PATH -u LIBGL_DRIVERS_PATH -u GBM_BACKENDS_PATH
-        -u __EGL_VENDOR_LIBRARY_FILENAMES)
+    # Use the dev shell's runtime libraries instead of Niri's inherited nixGL paths.
+    run=(env -u LIBGL_DRIVERS_PATH -u GBM_BACKENDS_PATH -u __EGL_VENDOR_LIBRARY_FILENAMES
+        "LD_LIBRARY_PATH=$AMANE_RUNTIME_LIBS"
+        "VK_ADD_DRIVER_FILES=$AMANE_MESA_ICDS${VK_ADD_DRIVER_FILES:+:$VK_ADD_DRIVER_FILES}")
 fi
 
 registration="${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR must be set}/amane_dev"
