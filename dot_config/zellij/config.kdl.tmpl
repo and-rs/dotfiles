@@ -195,4 +195,4 @@ terminal {
     {{ template "zellij_terminal_theme" $palette }}
 }
 
-{{ template "zellij_theme" $palette }}
+{{ template "zellij_theme" (dict "name" "dotfiles" "palette" $palette) -}}

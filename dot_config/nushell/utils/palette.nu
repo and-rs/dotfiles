@@ -10,9 +10,6 @@ const TUNING = {
   diff_tint: 0.25
   diff_lightness_step: 0.06
 
-  # Lift the brightest hue endpoint toward white (dark palettes) or black (light palettes).
-  hue_contrast: 0.35
-
   # Skip hue and saturation tinting for near-neutral backgrounds.
   achromatic_cutoff: 0.01
 
@@ -210,32 +207,74 @@ def color-vec4 [color: string] {
   "vec4(" + $channels + ", 1.0)"
 }
 
-# OpenCode hues use a high-contrast 100, the exact palette color at 200, and background at 900.
-def hue-scale [color: string bg: string] {
-  let rgb = (parse-color $color)
-  let background = (parse-color $bg)
-  let light = (is-light $background)
-  let target = if $light { 0.0 } else { 1.0 }
-  let endpoint = 0..2 | each {|channel|
-    let color = ($rgb | get $channel)
-    let bg = ($background | get $channel)
-    let extrapolated = $color + ($color - $bg) / 7
-    let brightest = if $extrapolated < 0 { 0.0 } else if $extrapolated > 1 { 1.0 } else { $extrapolated }
-    $brightest + ($target - $brightest) * $TUNING.hue_contrast
-  }
-  1..9 | reduce -f {} {|step scale|
-    let mixed = if $step == 1 {
-      $endpoint
+def relative-luminance [rgb: list<float>] {
+  $rgb | zip $TUNING.luminance_weights | each {|pair|
+    let channel = $pair.0
+    let linear = if $channel <= 0.04045 {
+      $channel / 12.92
     } else {
-      let amount = ($step - 2) / 7
-      0..2 | each {|channel|
-        let start = ($rgb | get $channel)
-        let end = ($background | get $channel)
-        $start + ($end - $start) * $amount
-      }
+      (($channel + 0.055) / 1.055) ** 2.4
     }
-    $scale | upsert (($step * 100) | into string) (format-color $mixed)
+    $linear * $pair.1
+  } | math sum
+}
+
+def contrast [first: float second: float] {
+  let luminances = [$first $second] | sort
+  ($luminances.1 + 0.05) / ($luminances.0 + 0.05)
+}
+
+# Keep the palette color when it is readable; otherwise move only its HSL lightness
+# toward the contrasting end. Leave a small margin for rounding to hex.
+def readable-lightness [color: record surface: list<float> target: float] {
+  let background = (relative-luminance $surface)
+  let minimum_contrast = 4.55
+  if (contrast (relative-luminance (hsl-to-rgb $color)) $background) >= $minimum_contrast {
+    return $color.l
   }
+
+  mut from = $color.l
+  mut to = $target
+  for _ in 1..12 {
+    let middle = ($from + $to) / 2
+    let sample = ($color | update l $middle | hsl-to-rgb $in)
+    if (contrast (relative-luminance $sample) $background) >= $minimum_contrast {
+      $to = $middle
+    } else {
+      $from = $middle
+    }
+  }
+  $to
+}
+
+# OpenCode reads 400 for agent indicators and 700 for our quiet focus fill.
+def hue-scale [color: string bg: string surface: string] {
+  let hsl = (rgb-to-hsl (parse-color $color))
+  let background = (parse-color $bg)
+  let target = if (is-light $background) { 0.0 } else { 1.0 }
+  let anchor = (readable-lightness $hsl (parse-color $surface) $target)
+  let rgb = (hsl-to-rgb ($hsl | update l $anchor))
+  let foregrounds = [0.60 0.30 0.15 0.0] | each {|amount|
+    let lightness = $anchor + ($target - $anchor) * $amount
+    format-color (hsl-to-rgb ($hsl | update l $lightness))
+  }
+  let backgrounds = [0.22 0.44 0.72 0.84 1.0] | each {|amount|
+    let mixed = $rgb | zip $background | each {|pair|
+      $pair.0 + ($pair.1 - $pair.0) * $amount
+    }
+    format-color $mixed
+  }
+  $foregrounds | append $backgrounds | enumerate | reduce -f {} {|shade scale|
+    $scale | insert ((($shade.index + 1) * 100) | into string) $shade.item
+  }
+}
+
+def neutral-scale [bg: string surface: string] {
+  let rgb = (parse-color $bg)
+  let lightness = (rgb-to-hsl $rgb).l
+  let gray = (format-color [$lightness $lightness $lightness])
+  let ink = if (is-light $rgb) { "#404040" } else { "#bfbfbf" }
+  hue-scale $ink $gray $surface
 }
 
 def main [mode: string color?: string accent?: string green?: string] {
@@ -244,7 +283,8 @@ def main [mode: string color?: string accent?: string green?: string] {
     'is-light' => (is-light (parse-color $color) | to json -r)
     'diff-backgrounds' => (diff-backgrounds $color $accent $green | to json -r)
     'vec4' => (color-vec4 $color)
-    'hue-scale' => (hue-scale $color $accent | to json -r)
+    'hue-scale' => (hue-scale $color $accent ($green | default $accent) | to json -r)
+    'neutral-scale' => (neutral-scale $color $accent | to json -r)
     _ => (error make {msg: $"unknown palette mode: ($mode)"})
   }
 }

@@ -1,0 +1,44 @@
+{{- $nu := lookPath "nu" | default "nu" -}}
+{{- $editor := lookPath "nvim" | default "vim" -}}
+{{- $bob := joinPath .chezmoi.homeDir ".local/share/bob/nvim-bin/nvim" -}}
+{{- if eq .chezmoi.os "darwin" -}}
+{{-   $bob = joinPath .chezmoi.homeDir "Library/Application Support/bob/nvim-bin/nvim" -}}
+{{- end -}}
+{{- if stat $bob -}}
+{{-   $editor = $bob -}}
+{{- end -}}
+{{- $execs := joinPath .chezmoi.homeDir ".config/nushell/execs" -}}
+{{- $palette := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
+theme "krato"
+
+keybinds {
+    tmux {
+        bind "q" {
+            SwitchToMode "Normal"
+            Run "/usr/bin/env" {{ printf "EDITOR=%s" $editor | quote }} {{ $nu | quote }} "-n" {{ joinPath $execs "&qf" | quote }} {
+                floating true
+                close_on_exit true
+                borderless true
+                x "0%"
+                y "0%"
+                width "100%"
+                height "100%"
+            }
+        }
+    }
+}
+
+terminal {
+    {{- if eq .chezmoi.os "darwin" }}
+    font "Maple Mono"
+    font_size 15
+    {{- else if eq .chezmoi.os "linux" }}
+    font "Rec Mono Casual"
+    font_size 13
+    {{- end }}
+    line_height 1.2
+
+    {{ template "zellij_terminal_theme" $palette }}
+}
+
+{{ template "zellij_theme" (dict "name" "krato" "palette" $palette) }}

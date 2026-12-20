@@ -1,21 +1,28 @@
 {{- $c := includeTemplate "surface_palette" . | fromJson -}}
 {{- $paletteScript := joinPath .chezmoi.sourceDir "dot_config/nushell/utils/palette.nu" -}}
+{{- $mode := "dark" -}}
+{{- if (output "nu" $paletteScript "is-light" $c.bg | fromJson) -}}
+  {{- $mode = "light" -}}
+{{- end -}}
 {{- range $name, $value := (output "nu" $paletteScript "diff-backgrounds" $c.bg $c.red $c.green | fromJson) -}}
   {{- $_ := set $c $name $value -}}
 {{- end -}}
 {
   "$schema": "https://opencode.ai/theme.json",
-  "dark": {
+  "{{ $mode }}": {
     "hue": {
-      "blue": {{ output "nu" $paletteScript "hue-scale" $c.blue $c.bg }},
-      "purple": {{ output "nu" $paletteScript "hue-scale" $c.magenta $c.bg }},
-      "neutral": "$hue.blue",
+      {{- range $name, $color := (dict "blue" $c.blue "purple" $c.magenta "green" $c.green "yellow" $c.yellow "red" $c.red "cyan" $c.cyan) }}
+      "{{ $name }}": {{ output "nu" $paletteScript "hue-scale" $color $c.bg $c.surface1 | trim }},
+      {{- end }}
+      "gray": {{ output "nu" $paletteScript "neutral-scale" $c.bg $c.surface1 | trim }},
+      "orange": "$hue.yellow",
+      "neutral": "$hue.gray",
       "accent": "$hue.purple",
       "interactive": "$hue.blue"
     }
   },
   "base": {
-    "categorical": ["blue", "purple"],
+    "categorical": ["blue", "purple", "green", "yellow", "red"],
     "text": {
       "base": "{{ $c.fg }}",
       "muted": "{{ $c.surface5 }}",
@@ -23,24 +30,28 @@
         "primary": {
           "base": "$text.base",
           "$disabled": "$text.muted",
-          "$focused": "$background.base",
-          "$selected": "$hue.interactive.200"
+          "$focused": "$hue.neutral.100",
+          "$selected": "$hue.interactive.400"
         },
-        "secondary": { "base": "$text.muted", "$hovered": "$text.base" },
+        "secondary": {
+          "base": "$text.muted",
+          "$hovered": "$text.base",
+          "$focused": "$hue.neutral.200"
+        },
         "destructive": { "base": "$background.base", "$disabled": "$text.muted" }
       },
       "formfield": {
         "base": "{{ $c.surface5 }}",
-        "$pressed": "$hue.interactive.200",
-        "$hovered": "$hue.interactive.100",
-        "$focused": "$hue.interactive.100",
-        "$selected": "$hue.interactive.100",
+        "$pressed": "$hue.interactive.400",
+        "$hovered": "$hue.interactive.200",
+        "$focused": "$hue.interactive.200",
+        "$selected": "$hue.interactive.200",
         "$disabled": "$text.muted"
       },
       "feedback": {
         "error": { "base": "{{ $c.red }}" },
         "warning": { "base": "{{ $c.yellow }}" },
-        "success": { "base": "{{ $c.cyan }}" },
+        "success": { "base": "$hue.green.400" },
         "info": { "base": "{{ $c.blue }}" }
       }
     },
@@ -55,7 +66,7 @@
         "primary": {
           "base": "transparent",
           "$hovered": "$background.raised.base",
-          "$focused": "$hue.interactive.200",
+          "$focused": "$hue.interactive.700",
           "$selected": "transparent"
         },
         "secondary": { "base": "transparent" },

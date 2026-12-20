@@ -1,6 +1,6 @@
-{{- $palette := . -}}
+{{- $palette := .palette -}}
 themes {
-    dotfiles {
+    {{ .name }} {
         {{- range $group := list
           (dict "components" (list "text_unselected" "table_cell_unselected" "list_unselected") "base" $palette.fg "bg" $palette.bg)
           (dict "components" (list "table_cell_selected" "list_selected") "base" $palette.surface5 "bg" $palette.selection)

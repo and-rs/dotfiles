@@ -5,7 +5,7 @@
 - [ ] session picker should try to place the cursor in the current session (likely up to fzf capability)
 - [ ] zellij popups are rather ugly and closing tabs takes enter and confirmation, not y
   - think about replacement for confirmation popups. and if they can be scoped to the bar
-- [ ] zellij flash yanking is now not working
+- [x] zellij flash yanking is now not working
 - [ ] zellij flash doesn't take into account wrapped lines properly
 - [ ] zellij respawn doesn't seem intentional and is hard to predict/control
 
@@ -17,7 +17,6 @@
 - [x] Jump between staged and unstaged diff hunks with `[` and `]` in revdiff.
 - [x] Annotate individual diff lines, including deletions, in revdiff.
 - [x] Batch annotations per picker as Markdown with file and line references. Copy with Ctrl-Y or on exit.
-- [ ] Include code snippets in the Markdown and support stdout export.
 
 # Rofi TODO
 

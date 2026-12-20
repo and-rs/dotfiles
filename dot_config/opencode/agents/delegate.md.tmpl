@@ -1,6 +1,6 @@
-{{- $c := index .palettes .theme -}}
+{{- $c := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
 {{- $paletteScript := joinPath .chezmoi.sourceDir "dot_config/nushell/utils/palette.nu" -}}
-{{- $green := index (output "nu" $paletteScript "hue-scale" $c.green $c.bg | fromJson) "400" -}}
+{{- $green := index (output "nu" $paletteScript "hue-scale" $c.green $c.bg $c.surface1 | fromJson) "400" -}}
 ---
 description: Discusses and plans with you, then delegates execution to your selected workers.
 mode: primary

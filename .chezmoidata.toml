@@ -1,4 +1,4 @@
-theme = "neovim-light"
+theme = "neovim-default"
 
 [amane]
 # underwater, grain, soft_value
