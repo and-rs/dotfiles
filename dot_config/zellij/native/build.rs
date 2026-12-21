@@ -6,8 +6,13 @@ fn main() {
         "Cargo.toml",
         "Cargo.lock",
         "build.rs",
-        "src/lib.rs",
-        "src/bin/pane_keys.rs",
+        "src/lib.rs", // TODO(ex4): Update the build ID inputs after retiring the handoff.
+        "src/main.rs",
+        "src/plugin.rs",
+        "src/pane_keys.rs",
+        "src/flash.rs",
+        "src/flash/view.rs",
+        "src/flash/search.rs",
     ];
     let mut hash = 0x6c62272e07bb014262b821756295c58du128;
     for input in inputs {

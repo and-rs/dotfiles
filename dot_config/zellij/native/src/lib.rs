@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use zellij_tile::prelude::{FloatingPaneCoordinates, PaneContents, PaneInfo};
 
+// TODO(ex4): Remove the serialized handoff and move the bounds code into Flash.
 pub const FLASH_LAUNCH: &str = "flash_launch";
 
 #[derive(Serialize, Deserialize)]

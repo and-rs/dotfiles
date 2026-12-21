@@ -9,7 +9,7 @@ const RELOAD_PIPE: &str = "pane_keys_reload_handshake";
 const BUILD_ID: &str = concat!("PANE_KEYS_BUILD_ID=", env!("PANE_KEYS_BUILD_ID"));
 
 #[derive(Default)]
-struct PaneKeys {
+pub(crate) struct PaneKeys {
     permission: Option<PermissionStatus>,
     pending: Vec<KeyAction>,
     tabs: Vec<Tab>,
@@ -21,32 +21,7 @@ struct PaneKeys {
     swap_generation: u64,
 }
 
-register_plugin!(PaneKeys);
-
 impl ZellijPlugin for PaneKeys {
-    fn load(&mut self, _: BTreeMap<String, String>) {
-        subscribe(&[
-            EventType::PermissionRequestResult,
-            EventType::TabUpdate,
-            EventType::PaneUpdate,
-            EventType::ActionComplete,
-            EventType::ConfigWasWrittenToDisk,
-            EventType::FailedToWriteConfigToDisk,
-            EventType::PromptResult,
-        ]);
-        request_permission(&[
-            PermissionType::ReadApplicationState,
-            PermissionType::ReadPaneContents,
-            PermissionType::ChangeApplicationState,
-            PermissionType::WriteToStdin,
-            PermissionType::RunActionsAsUser,
-            PermissionType::Reconfigure,
-            PermissionType::ReadCliPipes,
-            PermissionType::MessageAndLaunchOtherPlugins,
-            PermissionType::OpenTerminalsOrPlugins,
-        ]);
-    }
-
     fn update(&mut self, event: Event) -> bool {
         match event {
             Event::PermissionRequestResult(status) => {
@@ -221,6 +196,7 @@ impl PaneKeys {
         );
     }
 
+    // TODO(ex3): Open Flash on the resident plugin from the focused terminal's snapshot.
     /// Opens Flash at the focused terminal's content rectangle on the first frame.
     fn launch_flash(&self, start_search: bool) {
         let Ok((tab_id, source @ PaneId::Terminal(source_pane))) = get_focused_pane_info() else {
@@ -264,6 +240,7 @@ impl PaneKeys {
         );
     }
 
+    // TODO(ex4): Retire the lookup and reload cleanup for the old Flash instance.
     fn flash_url(&self) -> Option<String> {
         let own_id = get_plugin_ids().plugin_id;
         self.panes
@@ -623,17 +600,17 @@ fn is_editor(command: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../tests/pane_keys/keybindings.rs"]
+#[path = "../tests/pane_keys/keybindings.rs"]
 mod keybindings_tests;
 
 #[cfg(test)]
-#[path = "../../tests/pane_keys/actions.rs"]
+#[path = "../tests/pane_keys/actions.rs"]
 mod actions_tests;
 
 #[cfg(test)]
-#[path = "../../tests/pane_keys/swaps.rs"]
+#[path = "../tests/pane_keys/swaps.rs"]
 mod swaps_tests;
 
 #[cfg(test)]
-#[path = "../../tests/pane_keys/plugin_management.rs"]
+#[path = "../tests/pane_keys/plugin_management.rs"]
 mod plugin_management_tests;

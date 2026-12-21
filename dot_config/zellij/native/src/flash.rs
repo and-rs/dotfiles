@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write as _};
 use zellij_tile::prelude::*;
 
-use crate::view::{Outcome, View, DEFAULT_SCROLL_DURATION_SECS};
+use self::view::{Outcome, View, DEFAULT_SCROLL_DURATION_SECS};
 
 const LAZY_LOAD_DELAY_SECS: f64 = 0.02;
 const SCROLL_TICK_SECS: f64 = 1.0 / 60.0;
@@ -31,7 +31,7 @@ impl SourcePane {
 }
 
 #[derive(Default)]
-struct Flash {
+pub(crate) struct Flash {
     permission: Option<PermissionStatus>,
     source: Option<SourcePane>,
     full_loaded: bool,
@@ -50,8 +50,6 @@ struct Flash {
     error: Option<String>,
 }
 
-register_plugin!(Flash);
-
 impl ZellijPlugin for Flash {
     fn load(&mut self, configuration: BTreeMap<String, String>) {
         self.apply_config(&configuration);
@@ -62,15 +60,7 @@ impl ZellijPlugin for Flash {
             close_self();
             return;
         };
-        self.source = Some(SourcePane {
-            id: request.source_pane,
-            tab_id: request.tab_id,
-            bounds: request.bounds,
-        });
-        self.view = Some(
-            View::new(request.viewport, request.start_search)
-                .with_smooth_scroll(self.scroll_duration_secs()),
-        );
+        self.open_session(request);
         subscribe(&[
             EventType::PermissionRequestResult,
             EventType::TabUpdate,
@@ -150,6 +140,19 @@ impl ZellijPlugin for Flash {
 }
 
 impl Flash {
+    // TODO(ex1): Starting a new session must discard the previous session's state.
+    pub(crate) fn open_session(&mut self, request: FlashLaunch) {
+        self.source = Some(SourcePane {
+            id: request.source_pane,
+            tab_id: request.tab_id,
+            bounds: request.bounds,
+        });
+        self.view = Some(
+            View::new(request.viewport, request.start_search)
+                .with_smooth_scroll(self.scroll_duration_secs()),
+        );
+    }
+
     fn apply_config(&mut self, config: &BTreeMap<String, String>) {
         if let Some(val) = config.get("smooth_scrolling") {
             self.smooth_scroll_disabled = val.eq_ignore_ascii_case("false");
@@ -317,6 +320,7 @@ impl Flash {
     }
 
     fn close(&mut self) {
+        // TODO(ex3): Dismiss the overlay without destroying the resident plugin.
         self.reset_session_state();
         close_self();
     }
@@ -411,17 +415,21 @@ fn render_error(message: &str, rows: usize, cols: usize) -> String {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/flash/source.rs"]
+#[path = "../tests/flash/source.rs"]
 mod source_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/flash/timers.rs"]
+#[path = "../tests/flash/timers.rs"]
 mod timers_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/flash/config.rs"]
+#[path = "../tests/flash/config.rs"]
 mod config_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/flash/focus.rs"]
+#[path = "../tests/flash/focus.rs"]
 mod focus_tests;
+
+#[cfg(test)]
+#[path = "../tests/flash/unification.rs"]
+mod unification_tests;

@@ -9,32 +9,56 @@ let
   };
   pkgs = import nixpkgs { overlays = [ (import rustOverlay) ]; };
   rust = pkgs.rust-bin.stable."1.100.1".minimal.override {
-    extensions = [ "rust-analyzer" "rust-src" "rustfmt" "clippy" ];
+    extensions = [
+      "rust-analyzer"
+      "rust-src"
+      "rustfmt"
+      "clippy"
+    ];
     targets = [ "wasm32-wasip1" ];
   };
   linux = pkgs.stdenv.hostPlatform.isLinux;
-  cargoTarget = pkgs.lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ]
-    pkgs.stdenv.hostPlatform.rust.rustcTarget);
+  cargoTarget = pkgs.lib.toUpper (
+    builtins.replaceStrings [ "-" ] [ "_" ] pkgs.stdenv.hostPlatform.rust.rustcTarget
+  );
 in
 pkgs.mkShell {
-  nativeBuildInputs = [ rust pkgs.pkg-config ] ++ pkgs.lib.optionals linux [
+  nativeBuildInputs = [
+    rust
+    pkgs.cargo-nextest
+    pkgs.pkg-config
+  ]
+  ++ pkgs.lib.optionals linux [
     pkgs.mold
     pkgs.util-linux
     pkgs.watchexec
   ];
 
-  buildInputs = with pkgs; [ openssl curl ] ++ lib.optionals linux [
-    expat
-    fontconfig
-    freetype
-    libpulseaudio
-    libxkbcommon
-    linux-pam
-    wayland
-  ];
+  buildInputs =
+    with pkgs;
+    [
+      openssl
+      curl
+    ]
+    ++ lib.optionals linux [
+      expat
+      fontconfig
+      freetype
+      libpulseaudio
+      libxkbcommon
+      linux-pam
+      wayland
+    ];
 
   AMANE_MESA_ICDS = pkgs.lib.optionalString linux "${pkgs.mesa}/share/vulkan/icd.d";
-  AMANE_RUNTIME_LIBS = with pkgs; lib.optionalString linux (lib.makeLibraryPath [ wayland vulkan-loader ]);
+  AMANE_RUNTIME_LIBS =
+    with pkgs;
+    lib.optionalString linux (
+      lib.makeLibraryPath [
+        wayland
+        vulkan-loader
+      ]
+    );
 
   # Keep Cargo's native artifacts separate from ones linked with the system compiler.
   "CARGO_TARGET_${cargoTarget}_LINKER" = "${pkgs.stdenv.cc}/bin/cc";

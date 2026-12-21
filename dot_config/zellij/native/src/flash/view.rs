@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use zellij_tile::graphemes::{self, display_width, prefix_within, suffix_within};
 use zellij_tile::prelude::{BareKey, KeyModifier, KeyWithModifier, PaneContents};
 
-use crate::search::{self, Position, Search};
+use super::search::{self, Position, Search};
 
 const RESET: &str = "\x1b[0m";
 const TABSTOP: usize = 8;
@@ -2047,21 +2047,21 @@ fn sanitize(line: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/view/navigation.rs"]
+#[path = "../../tests/view/navigation.rs"]
 mod navigation_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/view/rendering.rs"]
+#[path = "../../tests/view/rendering.rs"]
 mod rendering_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/view/search.rs"]
+#[path = "../../tests/view/search.rs"]
 mod search_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/view/selection.rs"]
+#[path = "../../tests/view/selection.rs"]
 mod selection_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/view/support.rs"]
+#[path = "../../tests/view/support.rs"]
 mod test_support;

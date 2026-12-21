@@ -242,17 +242,17 @@ fn take(available: &mut Vec<char>, label: char) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/search/matching.rs"]
+#[path = "../../tests/search/matching.rs"]
 mod matching_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/search/labels.rs"]
+#[path = "../../tests/search/labels.rs"]
 mod labels_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/search/state.rs"]
+#[path = "../../tests/search/state.rs"]
 mod state_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/search/support.rs"]
+#[path = "../../tests/search/support.rs"]
 mod test_support;
