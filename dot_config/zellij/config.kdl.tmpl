@@ -15,6 +15,11 @@
 {{- $palette := includeTemplate "surface_palette" (dict "palette" (index .palettes .theme) "chezmoi" .chezmoi) | fromJson -}}
 
 default_shell {{ $nu | quote }}
+// Restored command panes launch directly without loading Nushell's config.
+env {
+    EDITOR {{ $editor | quote }}
+    VISUAL {{ $editor | quote }}
+}
 // Zellij parses this value as a command line and splits unescaped spaces.
 {{- $scrollback_editor := $editor | replace " " "\\ " -}}
 {{- if ne $editor "vim" -}}
