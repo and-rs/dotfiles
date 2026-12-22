@@ -22,68 +22,58 @@ pub(crate) struct PaneKeys {
     swap_generation: u64,
 }
 
-impl ZellijPlugin for PaneKeys {
-    fn update(&mut self, event: Event) -> bool {
-        match event {
-            Event::PermissionRequestResult(status) => {
-                self.permission = Some(status);
-                set_selectable(false);
-                hide_self();
-                let pending = std::mem::take(&mut self.pending);
-                for action in pending {
-                    match status {
-                        PermissionStatus::Granted => self.apply(action),
-                        PermissionStatus::Denied => self.deny(action),
-                    }
-                }
+impl PaneKeys {
+    pub(crate) fn handle_permission(&mut self, status: PermissionStatus) {
+        self.permission = Some(status);
+        for action in std::mem::take(&mut self.pending) {
+            match status {
+                PermissionStatus::Granted => self.apply(action),
+                PermissionStatus::Denied => self.deny(action),
             }
-            Event::TabUpdate(tabs) => {
-                self.tabs = tabs
-                    .into_iter()
-                    .map(|tab| Tab {
-                        id: tab.tab_id,
-                        position: tab.position,
-                    })
-                    .collect();
-            }
-            Event::PaneUpdate(panes) => {
-                self.panes = panes;
-                if !std::mem::replace(&mut self.panes_received, true)
-                    && self.pending_reload.is_some()
-                {
-                    reload_config_file();
-                }
-            }
-            // Zellij also emits this event when reloading leaves the config unchanged.
-            Event::ConfigWasWrittenToDisk if self.panes_received => {
-                if let Some(request) = self.pending_reload.take() {
-                    self.finish_reload(request);
-                }
-            }
-            Event::FailedToWriteConfigToDisk(_) if self.panes_received => {
-                if let Some(request) = self.pending_reload.take() {
-                    reply(&request.pipe_id, "config_reload_failed", 1);
-                }
-            }
-            Event::PromptResult(request_id, result) => {
-                self.finish_close_prompt(request_id, result);
-            }
-            Event::ActionComplete(_, _, context) => self.complete_swap(&context),
-            _ => {}
         }
-        false
     }
 
-    fn pipe(&mut self, message: PipeMessage) -> bool {
+    pub(crate) fn handle_tab_update(&mut self, tabs: &[TabInfo]) {
+        self.tabs = tabs
+            .iter()
+            .map(|tab| Tab {
+                id: tab.tab_id,
+                position: tab.position,
+            })
+            .collect();
+    }
+
+    pub(crate) fn handle_pane_update(&mut self, panes: PaneManifest) {
+        self.panes = panes;
+        if !std::mem::replace(&mut self.panes_received, true) && self.pending_reload.is_some() {
+            reload_config_file();
+        }
+    }
+
+    pub(crate) fn handle_config_write(&mut self, succeeded: bool) {
+        if !self.panes_received {
+            return;
+        }
+        let Some(request) = self.pending_reload.take() else {
+            return;
+        };
+        if succeeded {
+            self.finish_reload(request);
+        } else {
+            reply(&request.pipe_id, "config_reload_failed", 1);
+        }
+    }
+
+    pub(crate) fn handle_pipe(&mut self, message: &PipeMessage) {
         if message.name == RELOAD_PIPE {
             if message.payload.is_none() {
-                return false;
+                return;
             }
-            let Some(request) = reload_request(&message) else {
+            let Some(request) = reload_request(message) else {
                 if let PipeSource::Cli(pipe_id) = &message.source {
                     reply(pipe_id, "invalid_reload_request", 2);
                 }
-                return false;
+                return;
             };
             block_cli_pipe_input(&request.pipe_id);
             match self.permission {
@@ -91,10 +81,10 @@ impl ZellijPlugin for PaneKeys {
                 Some(PermissionStatus::Denied) => self.deny(KeyAction::Reload(request)),
                 None => self.pending.push(KeyAction::Reload(request)),
             }
-            return false;
+            return;
         }
-        let Some(action) = parse_message(&message) else {
-            return false;
+        let Some(action) = parse_message(message) else {
+            return;
         };
         match self.permission {
             Some(PermissionStatus::Granted) => self.apply(action),
@@ -102,12 +92,9 @@ impl ZellijPlugin for PaneKeys {
             // Zellij can replay cached keybind messages before the permission result.
             None => self.pending.push(action),
         }
-        false
     }
-}
 
-impl PaneKeys {
-    pub fn take_flash_request(&mut self) -> Option<FlashLaunch> {
+    pub(crate) fn take_flash_request(&mut self) -> Option<FlashLaunch> {
         self.flash_request.take()
     }
 
@@ -165,7 +152,7 @@ impl PaneKeys {
         self.pending_close_prompts.insert(request_id, pane_id);
     }
 
-    fn finish_close_prompt(&mut self, request_id: u64, result: PromptResult) {
+    pub(crate) fn finish_close_prompt(&mut self, request_id: u64, result: PromptResult) {
         if let Some(pane_id) =
             confirmed_close_target(&mut self.pending_close_prompts, request_id, result)
         {
@@ -273,7 +260,7 @@ impl PaneKeys {
     // The second move is chained on the first one's completion because run_action calls
     // are routed on independent threads and would race each other. The swap stays in
     // place until the final move completes so input cannot start a new swap on top of it.
-    fn complete_swap(&mut self, context: &BTreeMap<String, String>) {
+    pub(crate) fn complete_swap(&mut self, context: &BTreeMap<String, String>) {
         let Some(mut swap) = self.swap.take() else {
             return;
         };

@@ -1,7 +1,7 @@
 mod search;
 mod view;
 
-use dotfiles_zellij_plugins::{FlashLaunch, PaneBounds, FLASH_LAUNCH};
+use dotfiles_zellij_plugins::{FlashLaunch, PaneBounds};
 use std::collections::BTreeMap;
 use std::io::{self, Write as _};
 use zellij_tile::prelude::*;
@@ -51,71 +51,24 @@ pub(crate) struct Flash {
     error: Option<String>,
 }
 
-impl ZellijPlugin for Flash {
-    fn load(&mut self, configuration: BTreeMap<String, String>) {
-        self.apply_config(&configuration);
-        let Some(request) = configuration
-            .get(FLASH_LAUNCH)
-            .and_then(|snapshot| serde_json::from_str::<FlashLaunch>(snapshot).ok())
-        else {
-            close_self();
-            return;
-        };
-        self.open_session(request);
-        subscribe(&[
-            EventType::PermissionRequestResult,
-            EventType::TabUpdate,
-            EventType::PaneUpdate,
-            EventType::Visible,
-            EventType::Key,
-            EventType::Timer,
-        ]);
-        request_permission(&[
-            PermissionType::ReadApplicationState,
-            PermissionType::ChangeApplicationState,
-            PermissionType::ReadPaneContents,
-            PermissionType::WriteToClipboard,
-        ]);
-    }
-
-    fn update(&mut self, event: Event) -> bool {
-        match event {
-            Event::PermissionRequestResult(status) => {
-                self.permission = Some(status);
-                if status == PermissionStatus::Denied {
-                    self.view = None;
-                    self.error = Some("Flash plugin permissions were denied.".to_owned());
-                }
-                true
-            }
-            Event::TabUpdate(tabs) => {
-                if self.source.as_ref().is_some_and(|source| {
-                    tabs.iter()
-                        .any(|tab| tab.active && tab.tab_id != source.tab_id)
-                }) {
-                    self.close();
-                }
-                false
-            }
-            Event::Visible(visible) => {
-                if visible {
-                    self.seen_visible = true;
-                } else if self.seen_visible && self.permission.is_some() {
-                    self.close();
-                }
-                false
-            }
-            Event::PaneUpdate(manifest) => {
-                self.sync_overlay_geometry(&manifest);
-                false
-            }
-            Event::Timer(elapsed) => self.handle_timer(elapsed),
-            Event::Key(key) => self.handle_key(key),
-            _ => false,
+impl Flash {
+    pub(crate) fn handle_permission(&mut self, status: PermissionStatus) {
+        self.permission = Some(status);
+        if status == PermissionStatus::Denied {
+            self.view = None;
+            self.error = Some("Flash plugin permissions were denied.".to_owned());
         }
     }
 
-    fn render(&mut self, rows: usize, cols: usize) {
+    pub(crate) fn handle_visibility(&mut self, visible: bool) {
+        if visible {
+            self.seen_visible = true;
+        } else if self.seen_visible && self.permission.is_some() {
+            self.close();
+        }
+    }
+
+    pub(crate) fn render(&mut self, rows: usize, cols: usize) {
         if rows == 0 || cols == 0 {
             return;
         }
@@ -138,9 +91,7 @@ impl ZellijPlugin for Flash {
         let _ = stdout.write_all(frame.as_bytes());
         let _ = stdout.flush();
     }
-}
 
-impl Flash {
     pub(crate) fn handle_tab_update(&mut self, tabs: &[TabInfo]) {
         if self.source.as_ref().is_some_and(|source| {
             tabs.iter()
@@ -184,7 +135,7 @@ impl Flash {
         }
     }
 
-    pub fn handle_timer(&mut self, elapsed: f64) -> bool {
+    pub(crate) fn handle_timer(&mut self, elapsed: f64) -> bool {
         if elapsed >= STATUS_TIMER_MIN_SECS && self.pending_status_timers > 0 {
             return self.consume_status_timer();
         }
@@ -234,7 +185,7 @@ impl Flash {
         }
     }
 
-    pub fn handle_key(&mut self, key: KeyWithModifier) -> bool {
+    pub(crate) fn handle_key(&mut self, key: KeyWithModifier) -> bool {
         if self.permission != Some(PermissionStatus::Granted) || self.view.is_none() {
             let dismiss = matches!(key.bare_key, BareKey::Esc | BareKey::Char('q'))
                 || (key.bare_key == BareKey::Char('c')
