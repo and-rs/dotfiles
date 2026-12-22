@@ -1,9 +1,6 @@
 set shell := ["nu", "-c"]
 
 rofi_native := "dot_config/rofi/native"
-zellij_wasm := "wasm32-wasip1"
-zellij_native := "dot_config/zellij/native"
-zellij_plugins := "dot_config/zellij/plugins/bin"
 
 default:
   just --list
@@ -57,33 +54,3 @@ nix +args:
   fi
   printf -v command ' %q' "$@"
   NIX_PATH= NIX_BUILD_SHELL=bash exec nix-shell {{quote(justfile_directory() / "shell.nix")}} --run "exec$command"
-
-# Run the Zellij exercises in order, or inspect a specific one by number.
-zellij_test $exercise="":
-  @nu {{zellij_native}}/exercises.nu $env.exercise
-
-zellij_build:
-  let cargo_home = ($env.CARGO_HOME? | default ($env.HOME | path join ".cargo")); \
-  let sysroot = (just nix rustc --print sysroot | str trim); \
-  let repo = (pwd | path expand); \
-  let flags = $"--remap-path-prefix=($cargo_home)=/cargo --remap-path-prefix=($sysroot)=/rustc --remap-path-prefix=($repo)=."; \
-  with-env {RUSTFLAGS: $flags} { \
-    just nix cargo build --manifest-path {{zellij_native}}/Cargo.toml --locked --release --target {{zellij_wasm}} --target-dir {{zellij_native}}/target \
-  }
-  mkdir {{zellij_plugins}}
-  cp {{zellij_native}}/target/{{zellij_wasm}}/release/pane_keys.wasm {{zellij_plugins}}
-
-zellij_check: zellij_build
-  just nix cargo fmt --manifest-path {{zellij_native}}/Cargo.toml --check
-  just nix cargo clippy --manifest-path {{zellij_native}}/Cargo.toml --locked --target {{zellij_wasm}} --target-dir {{zellij_native}}/target -- -D warnings
-  just nix cargo test --manifest-path {{zellij_native}}/Cargo.toml --locked --target-dir {{zellij_native}}/target
-  for wasm in ["{{zellij_plugins}}/pane_keys.wasm"] { \
-    let leaks = (strings $wasm | rg "/Users/|/home/|/nix/store" | complete); \
-    if $leaks.exit_code != 1 { error make {msg: $"Embedded host path check failed for ($wasm):\n($leaks.stdout)($leaks.stderr)"} } \
-  }
-  for os in [darwin linux] { \
-    let data = {chezmoi: {os: $os}} | to json --raw; \
-    open --raw dot_config/zellij/config.kdl.tmpl \
-      | chezmoi --source "{{ justfile_directory() }}" execute-template --override-data $data \
-      | ignore \
-  }

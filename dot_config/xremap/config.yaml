@@ -32,7 +32,6 @@ keymap:
     application:
       not:
         - krato
-        - dev.zellij.Zellij
         - com.mitchellh.ghostty
         - steam_app_813780
         - org.pwmt.zathura

@@ -13,7 +13,7 @@
             "complex_modifications": {
                 "rules": [
                     {
-                        "description": "Zellij: Command+Return opens alpha",
+                        "description": "Alacritty: Command+Return opens a terminal",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -21,7 +21,7 @@
                                     "key_code": "return_or_enter",
                                     "modifiers": { "mandatory": ["command"], "optional": ["caps_lock"] }
                                 },
-                                "to": [{ "shell_command": "PATH=\"/run/current-system/sw/bin:$HOME/.local/bin:/usr/bin:/bin\" \"$HOME/Applications/Zellij.app/Contents/MacOS/zellij\" terminal -c alpha" }]
+                                "to": [{ "shell_command": "/usr/bin/open -na Alacritty" }]
                             }
                         ]
                     },

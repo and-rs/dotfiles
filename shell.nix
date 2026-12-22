@@ -15,7 +15,6 @@ let
       "rustfmt"
       "clippy"
     ];
-    targets = [ "wasm32-wasip1" ];
   };
   linux = pkgs.stdenv.hostPlatform.isLinux;
   cargoTarget = pkgs.lib.toUpper (
@@ -25,7 +24,6 @@ in
 pkgs.mkShell {
   nativeBuildInputs = [
     rust
-    pkgs.cargo-nextest
     pkgs.pkg-config
   ]
   ++ pkgs.lib.optionals linux [

@@ -82,10 +82,12 @@ if (
   $nu.is-interactive
   and ($env.NT? != "1")
   and ($env.TMUX? | default "" | is-empty)
-  and ($env.ZELLIJ? | default "" | is-empty)
   and (which tmux | is-not-empty)
 ) {
-  exec tmux -u new -s alpha -A -D
+  if (tmux has-session | complete).exit_code == 0 {
+    exec tmux -u attach-session
+  }
+  exec tmux -u new-session
 }
 
 # custom oh-my-posh setup & misc

@@ -9,7 +9,6 @@ nufmt.nuon
 justfile
 shell.nix
 .config/rofi/native
-.config/zellij/native
 .config/amane/target
 .config/opencode/opencode.json
 

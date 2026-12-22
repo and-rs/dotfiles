@@ -38,7 +38,7 @@ terminal {
     {{- end }}
     line_height 1.2
 
-    {{ template "zellij_terminal_theme" $palette }}
+    {{ template "krato_terminal_theme" $palette -}}
 }
 
-{{ template "zellij_theme" (dict "name" "krato" "palette" $palette) }}
+{{ template "krato_theme" (dict "name" "krato" "palette" $palette) }}

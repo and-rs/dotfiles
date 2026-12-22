@@ -1,9 +1,6 @@
 [general]
 import = [ "~/.config/alacritty/themes/current.toml" ]
 
-[env]
-TERM = "tmux-256color"
-
 [terminal]
 shell = "nu"
 
@@ -12,9 +9,9 @@ style = { blinking = "Never" }
 thickness = 0.25
 
 [font]
-size = 14
-offset = { y = 7, x = 0 }
-glyph_offset = { y = 4, x = 0 }
+size = 12
+offset = { y = 5, x = 1 }
+glyph_offset = { y = 3, x = 1 }
 
 #normal = { family = "MD IO Trial"}
 #normal = { family = "Maple Mono"}
@@ -44,7 +41,7 @@ bindings = [
   { key = "F", mods = "Super|Control", chars = "\u001bf" },
   { key = "B", mods = "Super|Control", chars = "\u001bb" },
 
-  { key = "Enter", mods = "Shift", chars = "\x1b[13;2u" },
+  { key = "Enter", mods = "Shift", chars = "\u001b[13;2u" },
   { key = "Backspace", mods = "Super", chars = "\u0017" },
   { key = "Backspace", mods = "Alt", chars = "\u0015" },
 
