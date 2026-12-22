@@ -221,6 +221,19 @@ window-rule {
     open-on-workspace "2"
 }
 window-rule {
+    // Teams meeting controls omit the regular Chrome window title suffix.
+    match app-id="^google-chrome$" title="Microsoft Teams$"
+    open-floating true
+    open-focused false
+    default-floating-position x=16 y=16 relative-to="bottom-right"
+    default-column-width {
+        fixed 400
+    }
+    default-window-height {
+        fixed 350
+    }
+}
+window-rule {
     match app-id="discord"
     match app-id="vesktop"
     open-on-workspace "3"
