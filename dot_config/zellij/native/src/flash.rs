@@ -11,7 +11,6 @@ use self::view::{Outcome, View, DEFAULT_SCROLL_DURATION_SECS};
 const LAZY_LOAD_DELAY_SECS: f64 = 0.02;
 const SCROLL_TICK_SECS: f64 = 1.0 / 60.0;
 const STATUS_CLEAR_DELAY_SECS: f64 = 1.0;
-/// Boundary separating short lazy-load / animation timers from 1-second status-clear timers.
 const STATUS_TIMER_MIN_SECS: f64 = 0.5;
 
 struct SourcePane {
@@ -38,9 +37,11 @@ pub(crate) struct Flash {
     seen_visible: bool,
     seen_focused: bool,
     pending_lazy_load: bool,
+
     /// Short timers (lazy-load or scroll ticks) orphaned by eager scrollback loads or session resets.
     stale_short_timers: usize,
     scroll_timer_in_flight: bool,
+
     /// In-flight status-clear timers across open/close cycles so stale timers cannot clear a newer
     /// `[yanked]` badge early.
     pending_status_timers: usize,
@@ -140,8 +141,17 @@ impl ZellijPlugin for Flash {
 }
 
 impl Flash {
-    // TODO(ex1): Starting a new session must discard the previous session's state.
+    pub(crate) fn handle_tab_update(&mut self, tabs: &[TabInfo]) {
+        if self.source.as_ref().is_some_and(|source| {
+            tabs.iter()
+                .any(|tab| tab.active && tab.tab_id != source.tab_id)
+        }) {
+            self.close();
+        }
+    }
+
     pub(crate) fn open_session(&mut self, request: FlashLaunch) {
+        self.reset_session_state();
         self.source = Some(SourcePane {
             id: request.source_pane,
             tab_id: request.tab_id,
@@ -153,7 +163,7 @@ impl Flash {
         );
     }
 
-    fn apply_config(&mut self, config: &BTreeMap<String, String>) {
+    pub(crate) fn apply_config(&mut self, config: &BTreeMap<String, String>) {
         if let Some(val) = config.get("smooth_scrolling") {
             self.smooth_scroll_disabled = val.eq_ignore_ascii_case("false");
         }
@@ -174,7 +184,7 @@ impl Flash {
         }
     }
 
-    fn handle_timer(&mut self, elapsed: f64) -> bool {
+    pub fn handle_timer(&mut self, elapsed: f64) -> bool {
         if elapsed >= STATUS_TIMER_MIN_SECS && self.pending_status_timers > 0 {
             return self.consume_status_timer();
         }
@@ -224,7 +234,7 @@ impl Flash {
         }
     }
 
-    fn handle_key(&mut self, key: KeyWithModifier) -> bool {
+    pub fn handle_key(&mut self, key: KeyWithModifier) -> bool {
         if self.permission != Some(PermissionStatus::Granted) || self.view.is_none() {
             let dismiss = matches!(key.bare_key, BareKey::Esc | BareKey::Char('q'))
                 || (key.bare_key == BareKey::Char('c')
@@ -336,7 +346,7 @@ impl Flash {
         }
     }
 
-    fn sync_overlay_geometry(&mut self, manifest: &PaneManifest) {
+    pub(crate) fn sync_overlay_geometry(&mut self, manifest: &PaneManifest) {
         let Some(tab_id) = self.source.as_ref().map(|source| source.tab_id) else {
             return;
         };

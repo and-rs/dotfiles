@@ -8,12 +8,6 @@ publish = false
 name = "pane_keys"
 path = "src/main.rs"
 
-# TODO(ex4): Retire the separate Flash target once the resident plugin opens its own overlay.
-[[bin]]
-name = "flash"
-path = "src/flash_main.rs"
-test = false
-
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

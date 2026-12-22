@@ -3,8 +3,10 @@ use dotfiles_zellij_plugins::{FlashLaunch, PaneBounds};
 use std::collections::BTreeMap;
 use zellij_tile::prelude::*;
 
-// TODO(ex2): Include the events and permissions needed by the resident Flash viewer.
 pub(crate) const EVENTS: &[EventType] = &[
+    EventType::Key,
+    EventType::Timer,
+    EventType::Visible,
     EventType::PermissionRequestResult,
     EventType::TabUpdate,
     EventType::PaneUpdate,
@@ -14,6 +16,7 @@ pub(crate) const EVENTS: &[EventType] = &[
     EventType::PromptResult,
 ];
 pub(crate) const PERMISSIONS: &[PermissionType] = &[
+    PermissionType::WriteToClipboard,
     PermissionType::ReadApplicationState,
     PermissionType::ReadPaneContents,
     PermissionType::ChangeApplicationState,
@@ -28,33 +31,63 @@ pub(crate) const PERMISSIONS: &[PermissionType] = &[
 #[derive(Default)]
 pub(crate) struct Plugin {
     pane_keys: PaneKeys,
-    #[allow(dead_code)] // Used by the resident callbacks starting in exercise 2.
     pub(crate) flash: Flash,
 }
 
 impl ZellijPlugin for Plugin {
-    // TODO(ex2): Apply the Flash settings when the resident instance loads.
-    fn load(&mut self, _: BTreeMap<String, String>) {
+    fn load(&mut self, configuration: BTreeMap<String, String>) {
         subscribe(EVENTS);
         request_permission(PERMISSIONS);
+        Flash::apply_config(&mut self.flash, &configuration);
     }
 
-    // TODO(ex2): Deliver Flash events, preserve pane-key events, and propagate redraw requests.
     fn update(&mut self, event: Event) -> bool {
-        self.pane_keys.update(event)
+        match event {
+            Event::Key(key) => self.flash.handle_key(key),
+            event => {
+                let flash_update = match &event {
+                    Event::TabUpdate(tabs) => {
+                        self.flash.handle_tab_update(tabs);
+                        false
+                    }
+                    Event::PaneUpdate(panes) => {
+                        self.flash.sync_overlay_geometry(panes);
+                        false
+                    }
+                    Event::Timer(elapsed) => self.flash.handle_timer(*elapsed),
+                    Event::Visible(state) => self.flash.update(Event::Visible(*state)),
+                    Event::PermissionRequestResult(status) => {
+                        self.flash.update(Event::PermissionRequestResult(*status))
+                    }
+                    _ => false,
+                };
+                let pane_update = self.pane_keys.update(event);
+                if let Some(request) = self.pane_keys.take_flash_request() {
+                    self.open_flash(request);
+                }
+                flash_update || pane_update
+            }
+        }
     }
 
     fn pipe(&mut self, message: PipeMessage) -> bool {
-        self.pane_keys.pipe(message)
+        let pane_update = self.pane_keys.pipe(message);
+        if let Some(request) = self.pane_keys.take_flash_request() {
+            self.open_flash(request);
+        }
+
+        pane_update
     }
 
-    // TODO(ex2): Render the active Flash session from the resident plugin.
+    fn render(&mut self, rows: usize, cols: usize) {
+        self.flash.render(rows, cols);
+    }
 }
 
 impl Plugin {
-    // TODO(ex3): Start Flash on this instance and return its overlay bounds.
-    #[allow(dead_code)] // Called by the resident Flash launch path starting in exercise 3.
-    pub(crate) fn open_flash(&mut self, _request: FlashLaunch) -> Option<PaneBounds> {
-        None
+    pub(crate) fn open_flash(&mut self, request: FlashLaunch) -> Option<PaneBounds> {
+        let bounds = request.bounds;
+        self.flash.open_session(request);
+        Some(bounds)
     }
 }

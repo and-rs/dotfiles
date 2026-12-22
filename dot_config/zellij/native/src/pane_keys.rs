@@ -1,4 +1,4 @@
-use dotfiles_zellij_plugins::{FlashLaunch, PaneBounds, FLASH_LAUNCH};
+use dotfiles_zellij_plugins::{FlashLaunch, PaneBounds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use zellij_tile::prelude::actions::Action;
@@ -10,6 +10,7 @@ const BUILD_ID: &str = concat!("PANE_KEYS_BUILD_ID=", env!("PANE_KEYS_BUILD_ID")
 
 #[derive(Default)]
 pub(crate) struct PaneKeys {
+    flash_request: Option<FlashLaunch>,
     permission: Option<PermissionStatus>,
     pending: Vec<KeyAction>,
     tabs: Vec<Tab>,
@@ -106,6 +107,10 @@ impl ZellijPlugin for PaneKeys {
 }
 
 impl PaneKeys {
+    pub fn take_flash_request(&mut self) -> Option<FlashLaunch> {
+        self.flash_request.take()
+    }
+
     fn apply(&mut self, action: KeyAction) {
         match action {
             KeyAction::Pane(action, direction) => action.apply(direction),
@@ -198,12 +203,8 @@ impl PaneKeys {
 
     // TODO(ex3): Open Flash on the resident plugin from the focused terminal's snapshot.
     /// Opens Flash at the focused terminal's content rectangle on the first frame.
-    fn launch_flash(&self, start_search: bool) {
+    pub fn launch_flash(&mut self, start_search: bool) {
         let Ok((tab_id, source @ PaneId::Terminal(source_pane))) = get_focused_pane_info() else {
-            return;
-        };
-        let Some(flash_url) = self.flash_url() else {
-            self.notify("Flash could not locate its plugin.");
             return;
         };
         let Ok(mut viewport) = get_pane_scrollback(source, false) else {
@@ -227,17 +228,7 @@ impl PaneKeys {
             bounds,
             viewport,
         };
-        let Ok(snapshot) = serde_json::to_string(&request) else {
-            self.notify("Flash could not prepare the terminal snapshot.");
-            return;
-        };
-
-        open_plugin_pane_floating(
-            &flash_url,
-            BTreeMap::from([(FLASH_LAUNCH.to_owned(), snapshot)]),
-            Some(bounds.floating_coordinates()),
-            BTreeMap::new(),
-        );
+        self.flash_request = Some(request);
     }
 
     // TODO(ex4): Retire the lookup and reload cleanup for the old Flash instance.

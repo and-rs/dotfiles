@@ -1,6 +1,6 @@
 def main [exercise: string = ""] {
 	if $exercise != "" and $exercise not-in ["1" "2" "3" "4"] {
-		error make {msg: "Usage: just zellij_ex [1|2|3|4]"}
+		error make {msg: "Usage: just zellij_test [1|2|3|4]"}
 	}
 
 	cd ($env.FILE_PWD | path join ../../..)
@@ -8,6 +8,7 @@ def main [exercise: string = ""] {
 	let native = "dot_config/zellij/native"
 
 	let filter = if $exercise == "" { "unification_tests::" } else { $"unification_tests::ex($exercise)_" }
+	let failure_output = if $exercise == "" { "never" } else { "immediate" }
 
 	(
 		just nix cargo nextest run
@@ -18,7 +19,7 @@ def main [exercise: string = ""] {
 		--no-fail-fast
 		--no-tests fail
 		--cargo-quiet
-		--failure-output never
+		--failure-output $failure_output
 		--final-status-level none
 		$filter
 	)
