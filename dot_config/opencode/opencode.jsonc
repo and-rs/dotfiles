@@ -3,6 +3,12 @@
 
   "default_agent": "plan",
 
+  "agents": {
+    "plan": {
+      "system": "{file:AGENTS.md}"
+    }
+  },
+
   // Trigger auto-compaction once the conversation reaches 30% of the model window.
   "compaction": {
     "buffer": "70%"
@@ -31,6 +37,8 @@
     { "action": "shell", "resource": "tmux kill-server *", "effect": "deny" },
     { "action": "shell", "resource": "git commit", "effect": "deny" },
     { "action": "shell", "resource": "git commit *", "effect": "deny" },
+    { "action": "shell", "resource": "git push", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
     { "action": "shell", "resource": "rm", "effect": "ask" },
     // gh
     { "action": "shell", "resource": "gh api *", "effect": "ask" },
