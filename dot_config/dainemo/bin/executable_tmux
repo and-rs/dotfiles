@@ -1,0 +1,16 @@
+#!/bin/sh
+# Compatibility command for helpers that call tmux by name.
+set -eu
+
+: "${DAINEMO_SOCKET:?Run this helper from a Dainemo session}"
+
+# Resurrect checks the tmux command version, not Dainemo's release number.
+if [ "$#" -eq 1 ] && [ "$1" = -V ]; then
+    printf '%s\n' 'tmux 3.6'
+    exit 0
+fi
+
+if command -v dainemo >/dev/null 2>&1; then
+    exec dainemo -S "$DAINEMO_SOCKET" "$@"
+fi
+exec "$HOME/Documents/dainemo/dainemo" -S "$DAINEMO_SOCKET" "$@"
