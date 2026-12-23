@@ -17,3 +17,5 @@
 - Yazi plugin names must use kebab-case; preserve names such as `smart-enter.yazi`.
 - Use cyan, lowercase `<key: action>` labels separated by two spaces for fzf keybinding hints. Use a top-bordered footer (`--footer-border=top`) for stacked previews, and a bottom-bordered header (`--header-border=bottom`, `--color=header:6`) for side-by-side previews.
 - Change the `plugins/go_concise/index.ts` prompt only if live A/B tests with the same inputs show shorter default replies on each OpenCode Go model (HY4, Qwen4 Max, and MiMo 2.6 Pro) while preserving requested detail and formats.
+- Standalone Nushell executables live in `dot_config/nushell/execs/` and follow the chezmoi filename convention `executable_&<name>` (for example, `executable_&ai_git_status`). They are invoked from Nushell as `&<name>` (for example, `&ai_git_status`).
+- When adding a standalone executable command, use that convention. Before declaring an external command missing, inspect `dot_config/nushell/execs/` for its `executable_&<name>` source.
