@@ -2,7 +2,7 @@ theme = "tokyo-night"
 
 [amane]
 # underwater, grain, soft_value
-transition_effect = "grain"
+transition_effect = "soft_value"
 # Underwater takes 3x the base duration. 0 makes transitions instant.
 transition_duration_ms = 300
 # Overlay strength from 0.0 (off) to 1.0.
